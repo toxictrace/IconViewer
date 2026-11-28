@@ -119,8 +119,8 @@ class IconRenderer(context: Context) {
         return if (shadow) withShadow(flat, glassMask) else BitmapDrawable(resources, flat)
     }
 
-    // Icon-pack composition: the selected shape belongs to the plate, not the artwork.
-    // Every source icon is cropped to a circle and placed smaller over that plate.
+    // Icon-pack composition: the selected shape clips the pack backing.
+    // The app icon is scaled down until its complete visible silhouette fits inside that shape.
     fun renderPackIcon(
         source: Drawable,
         decoration: IconPackDecoration?,
@@ -129,8 +129,6 @@ class IconRenderer(context: Context) {
         glass: IconGlass = IconGlass.OFF
     ): Drawable {
         val size = iconSizePx
-        // Render the app artwork without Android's adaptive mask.
-        // The circular crop below is the only mask applied to this artwork.
         val sourceBitmap = createBitmap(size, size)
         val sourceCanvas = Canvas(sourceBitmap)
         if (source is AdaptiveIconDrawable) {
@@ -157,14 +155,12 @@ class IconRenderer(context: Context) {
             }
         }
 
-        val plateColor = legacyPlateColor(sourceBitmap)
+        val plateColor = packPlateColor(source, sourceBitmap)
         val platePath = shape.pathFor(size.toFloat(), customShape)
             ?: glassPainter.systemMask(AdaptiveIconDrawable(Color.BLACK.toDrawable(), null), size)
         val output = createBitmap(size, size)
         val canvas = Canvas(output)
 
-        // The selected shape clips only the icon-pack background.
-        // The dominant-color plate remains visible through its texture.
         canvas.drawPath(
             platePath,
             Paint(Paint.ANTI_ALIAS_FLAG).apply { color = plateColor }
@@ -195,47 +191,34 @@ class IconRenderer(context: Context) {
             backBitmap.recycle()
         }
 
-        val packScale = decoration?.scale?.takeIf { it > 0f } ?: 1f
-        val shapeCircleFraction = largestInscribedCircleFraction(platePath, size)
-        val circleFraction = minOf(
-            PACK_CIRCLE_CONTENT,
-            packScale.coerceIn(0.05f, 1f),
-            shapeCircleFraction
-        )
-        val circleRadius = size * circleFraction / 2f
-        val circlePath = Path().apply {
-            addCircle(size / 2f, size / 2f, circleRadius, Path.Direction.CW)
-        }
-        val artworkCanvas = Canvas(output)
-        val inset = (size - size * circleFraction) / 2f
-        artworkCanvas.save()
-        artworkCanvas.clipPath(circlePath)
-        artworkCanvas.drawBitmap(
+        val artworkScale = packArtworkFitScale(sourceBitmap, platePath)
+        val drawnSize = size * artworkScale
+        val inset = (size - drawnSize) / 2f
+        canvas.drawBitmap(
             sourceBitmap,
             null,
             RectF(inset, inset, size - inset, size - inset),
             Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         )
-        artworkCanvas.restore()
 
         if (glass != IconGlass.OFF) {
-            artworkCanvas.save()
-            artworkCanvas.clipPath(circlePath)
-            glassPainter.drawPane(artworkCanvas, glass, plateColor, size, size)
-            artworkCanvas.restore()
-            glassPainter.drawEdge(artworkCanvas, circlePath, glass, size, size)
+            canvas.save()
+            canvas.clipPath(platePath)
+            glassPainter.drawPane(canvas, glass, plateColor, size, size)
+            canvas.restore()
+            glassPainter.drawEdge(canvas, platePath, glass, size, size)
         }
 
         decoration?.upon?.let { upon ->
             val oldBounds = Rect(upon.bounds)
-            artworkCanvas.save()
-            artworkCanvas.clipPath(platePath)
+            canvas.save()
+            canvas.clipPath(platePath)
             try {
                 upon.setBounds(0, 0, size, size)
-                upon.draw(artworkCanvas)
+                upon.draw(canvas)
             } finally {
                 upon.bounds = oldBounds
-                artworkCanvas.restore()
+                canvas.restore()
             }
         }
 
@@ -750,6 +733,63 @@ class IconRenderer(context: Context) {
             if (covers(middle)) high = middle else low = middle
         }
         return high
+    }
+
+    // Adaptive icons expose their background separately. Use it for the pack plate
+    // colour so foreground artwork cannot become the dominant sampled colour.
+    private fun packPlateColor(source: Drawable, sourceBitmap: Bitmap): Int {
+        if (source !is AdaptiveIconDrawable) return legacyPlateColor(sourceBitmap)
+        val background = source.background ?: return legacyPlateColor(sourceBitmap)
+        val size = iconSizePx
+        val bleed = (size * AdaptiveIconDrawable.getExtraInsetFraction()).roundToInt()
+        val previousBounds = Rect(background.bounds)
+        val backgroundBitmap = createBitmap(size, size)
+        return try {
+            background.bounds = Rect(-bleed, -bleed, size + bleed, size + bleed)
+            background.draw(Canvas(backgroundBitmap))
+            legacyPlateColor(backgroundBitmap)
+        } finally {
+            background.bounds = previousBounds
+            backgroundBitmap.recycle()
+        }
+    }
+
+    // Largest scale at which every visible source pixel remains inside the
+    // selected mask. This contains the artwork instead of clipping it to a circle.
+    private fun packArtworkFitScale(source: Bitmap, shape: Path): Float {
+        val size = iconSizePx
+        val sourcePixels = IntArray(size * size)
+        source.getPixels(sourcePixels, 0, size, 0, 0, size, size)
+
+        val maskBitmap = createBitmap(size, size)
+        Canvas(maskBitmap).drawPath(
+            shape,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+        )
+        val maskPixels = IntArray(size * size)
+        maskBitmap.getPixels(maskPixels, 0, size, 0, 0, size, size)
+        maskBitmap.recycle()
+
+        val center = size / 2f
+        fun fits(scale: Float): Boolean {
+            for (index in sourcePixels.indices) {
+                if (Color.alpha(sourcePixels[index]) <= 8) continue
+                val x = (((index % size + 0.5f - center) * scale) + center).toInt()
+                val y = (((index / size + 0.5f - center) * scale) + center).toInt()
+                if (x !in 0 until size || y !in 0 until size) return false
+                if (Color.alpha(maskPixels[y * size + x]) < 250) return false
+            }
+            return true
+        }
+
+        if (fits(1f)) return 1f
+        var low = 0f
+        var high = 1f
+        repeat(18) {
+            val middle = (low + high) / 2f
+            if (fits(middle)) low = middle else high = middle
+        }
+        return low.coerceIn(0.05f, 1f)
     }
 
     // Returns the largest centered circle fully contained by the selected shape.
