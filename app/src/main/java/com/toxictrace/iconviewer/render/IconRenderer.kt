@@ -212,7 +212,11 @@ class IconRenderer(context: Context) {
                 val disc = if (adaptiveBackgroundOnly) PictureFrame.disc(pixels, size) else null
                 legacyTile(picture, mask)
                     ?: if (disc != null) {
-                        val cover = PictureFrame.reach(maskPixels(mask, size), size)
+                        // Keep the adaptive background at its rendered canvas scale.
+                        // Enlarging the disc to the mask's farthest corners crops its artwork.
+                        val discWidth = disc[BakedBacking.RIGHT] - disc[BakedBacking.LEFT] + 1
+                        val discHeight = disc[BakedBacking.BOTTOM] - disc[BakedBacking.TOP] + 1
+                        val cover = maxOf(discWidth, discHeight) / size.toFloat()
                         filledMask(picture, disc, mask, cover)
                     } else {
                         legacyDisc(picture, mask)
