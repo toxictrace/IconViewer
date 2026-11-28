@@ -289,14 +289,14 @@ private fun inspect(
                 this.shadow = shadow
             }
             val output = when {
-                packIcon != null -> engine.render(
+                packIcon != null -> engine.renderPackIcon(
                     packIcon,
                     packDecoration,
                     form,
                     custom,
                     selectedGlass
                 )
-                packDecoration != null -> engine.render(
+                packDecoration != null -> engine.renderPackIcon(
                     pm.getApplicationIcon(app.info),
                     packDecoration,
                     form,
