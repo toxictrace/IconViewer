@@ -191,7 +191,8 @@ class IconRenderer(context: Context) {
             backBitmap.recycle()
         }
 
-        val artworkScale = packArtworkFitScale(sourceBitmap, platePath)
+        val requestedScale = decoration?.scale?.takeIf { it > 0f }?.coerceIn(0.05f, 1f) ?: 1f
+        val artworkScale = packArtworkFitScale(sourceBitmap, platePath, requestedScale)
         val drawnSize = size * artworkScale
         val inset = (size - drawnSize) / 2f
         canvas.drawBitmap(
@@ -756,7 +757,7 @@ class IconRenderer(context: Context) {
 
     // Largest scale at which every visible source pixel remains inside the
     // selected mask. This contains the artwork instead of clipping it to a circle.
-    private fun packArtworkFitScale(source: Bitmap, shape: Path): Float {
+    private fun packArtworkFitScale(source: Bitmap, shape: Path, requestedScale: Float): Float {
         val size = iconSizePx
         val sourcePixels = IntArray(size * size)
         source.getPixels(sourcePixels, 0, size, 0, 0, size, size)
@@ -782,50 +783,14 @@ class IconRenderer(context: Context) {
             return true
         }
 
-        if (fits(1f)) return 1f
+        if (fits(requestedScale)) return requestedScale
         var low = 0f
-        var high = 1f
+        var high = requestedScale
         repeat(18) {
             val middle = (low + high) / 2f
             if (fits(middle)) low = middle else high = middle
         }
-        return low.coerceIn(0.05f, 1f)
-    }
-
-    // Returns the largest centered circle fully contained by the selected shape.
-    // The circle is scaled to fit; it is never clipped by the shape mask.
-    private fun largestInscribedCircleFraction(shape: Path, size: Int): Float {
-        val maskBitmap = createBitmap(size, size)
-        Canvas(maskBitmap).drawPath(
-            shape,
-            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-        )
-        val maskPixels = IntArray(size * size)
-        maskBitmap.getPixels(maskPixels, 0, size, 0, 0, size, size)
-
-        val center = size / 2f
-        var low = 0f
-        var high = size / 2f
-        repeat(14) {
-            val radius = (low + high) / 2f
-            val radiusSquared = radius * radius
-            var fits = true
-            loop@ for (y in 0 until size) {
-                val dy = y + 0.5f - center
-                for (x in 0 until size) {
-                    val dx = x + 0.5f - center
-                    if (dx * dx + dy * dy <= radiusSquared &&
-                        Color.alpha(maskPixels[y * size + x]) < 250
-                    ) {
-                        fits = false
-                        break@loop
-                    }
-                }
-            }
-            if (fits) low = radius else high = radius
-        }
-        maskBitmap.recycle()
-        return (low * 2f / size).coerceIn(0.05f, 1f)
+        return (low * 0.985f).coerceIn(0.05f, requestedScale)
     }
 
     // Pick the most common opaque non-white colour for a Legacy plate.
@@ -1094,7 +1059,6 @@ class IconRenderer(context: Context) {
         fun bitmapOf(icon: Drawable): Bitmap? =
             (icon as? BitmapDrawable)?.bitmap ?: (icon as? ShadowedIconDrawable)?.bitmap
 
-        private const val PACK_CIRCLE_CONTENT = 0.72f
         private const val ICON_SIZE_DP = 48f
         private const val LEGACY_INSET_FRACTION = 0.04f
         private const val LEGACY_SHAPE_FILL = 1.18f
