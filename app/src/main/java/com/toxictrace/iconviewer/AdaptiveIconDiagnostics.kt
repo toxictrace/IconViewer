@@ -62,8 +62,10 @@ internal fun describeDrawable(drawable: Drawable, label: String): String {
         appendLine("Transparent region: ${if (transparentRegion == null) "not supplied" else transparentBounds.flattenToString()}")
         if (bitmapDrawable != null) {
             val bitmap = bitmapDrawable.bitmap
-            appendLine("BitmapDrawable target density: ${bitmapDrawable.targetDensity}")
+            appendLine("BitmapDrawable target density getter: unavailable in public API")
             appendLine("BitmapDrawable gravity: ${gravityName(bitmapDrawable.gravity)}")
+            appendLine("BitmapDrawable anti-alias: ${bitmapDrawable.paint.isAntiAlias}")
+            appendLine("BitmapDrawable filter bitmap: ${bitmapDrawable.paint.isFilterBitmap}")
             appendLine("BitmapDrawable tile X: ${bitmapDrawable.tileModeX}")
             appendLine("BitmapDrawable tile Y: ${bitmapDrawable.tileModeY}")
             appendLine("Bitmap size: ${bitmap.width}x${bitmap.height}")
@@ -109,7 +111,7 @@ internal fun appAndDeviceDiagnostics(context: Context, app: AppRow): String {
         appendLine("Application category: ${info.category}")
         appendLine("Application flags: 0x${info.flags.toString(16)}")
         appendLine("Application icon resource: ${resourceName(info.icon)}")
-        appendLine("Application round icon resource: ${resourceName(info.roundIcon)}")
+        appendLine("Application round icon resource: not exposed by ApplicationInfo public API")
         appendLine("Source APK path: ${info.sourceDir}")
         appendLine("Public source APK path: ${info.publicSourceDir}")
         appendLine()

@@ -290,7 +290,7 @@ private fun inspect(
         appendLine()
         append(IconRenderer(context).apply {
             reshapeLegacy = selectedLegacy
-            glass = selectedGlass
+            this.glass = selectedGlass
             this.shadow = shadow
         }.diagnosticConfiguration())
         appendLine()
