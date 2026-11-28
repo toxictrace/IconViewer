@@ -116,6 +116,115 @@ class IconRenderer(context: Context) {
         return if (shadow) withShadow(flat, glassMask) else BitmapDrawable(resources, flat)
     }
 
+    // Icon-pack composition: the selected shape belongs to the plate, not the artwork.
+    // Every source icon is cropped to a circle and placed smaller over that plate.
+    fun renderPackIcon(
+        source: Drawable,
+        decoration: IconPackDecoration?,
+        shape: IconShape,
+        customShape: CustomShapeSpec?,
+        glass: IconGlass = IconGlass.OFF
+    ): Drawable {
+        val size = iconSizePx
+        val sourceBitmap = createBitmap(size, size)
+        val sourceBounds = Rect(source.bounds)
+        try {
+            source.setBounds(0, 0, size, size)
+            source.draw(Canvas(sourceBitmap))
+        } finally {
+            source.bounds = sourceBounds
+        }
+
+        val plateColor = legacyPlateColor(sourceBitmap)
+        val systemSource = source as? AdaptiveIconDrawable
+            ?: AdaptiveIconDrawable(Color.BLACK.toDrawable(), null)
+        val platePath = shape.pathFor(size.toFloat(), customShape)
+            ?: glassPainter.systemMask(systemSource, size)
+        val output = createBitmap(size, size)
+        val canvas = Canvas(output)
+
+        canvas.drawPath(
+            platePath,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = plateColor }
+        )
+
+        // Keep the pack's background artwork as a subtle texture over the tinted plate.
+        decoration?.backs?.firstOrNull()?.let { back ->
+            val backBitmap = createBitmap(size, size)
+            val previousBounds = Rect(back.bounds)
+            try {
+                back.setBounds(0, 0, size, size)
+                back.draw(Canvas(backBitmap))
+            } finally {
+                back.bounds = previousBounds
+            }
+            canvas.save()
+            canvas.clipPath(platePath)
+            canvas.drawBitmap(
+                backBitmap,
+                0f,
+                0f,
+                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { alpha = 72 }
+            )
+            canvas.restore()
+            backBitmap.recycle()
+        }
+
+        val packScale = decoration?.scale?.takeIf { it > 0f } ?: 1f
+        val circleFraction = minOf(PACK_CIRCLE_CONTENT, packScale).coerceIn(0.3f, PACK_CIRCLE_CONTENT)
+        val circleRadius = size * circleFraction / 2f
+        val circlePath = Path().apply {
+            addCircle(size / 2f, size / 2f, circleRadius, Path.Direction.CW)
+        }
+        val artwork = createBitmap(size, size)
+        val artworkCanvas = Canvas(artwork)
+        val inset = (size - size * circleFraction) / 2f
+        artworkCanvas.save()
+        artworkCanvas.clipPath(circlePath)
+        artworkCanvas.drawBitmap(
+            sourceBitmap,
+            null,
+            RectF(inset, inset, size - inset, size - inset),
+            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        )
+        artworkCanvas.restore()
+
+        decoration?.mask?.let { mask ->
+            val maskBitmap = drawableToBitmap(mask)
+            val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+            }
+            artworkCanvas.drawBitmap(maskBitmap, null, Rect(0, 0, size, size), maskPaint)
+        }
+
+        if (glass != IconGlass.OFF) {
+            artworkCanvas.save()
+            artworkCanvas.clipPath(circlePath)
+            glassPainter.drawPane(artworkCanvas, glass, plateColor, size, size)
+            artworkCanvas.restore()
+            glassPainter.drawEdge(artworkCanvas, circlePath, glass, size, size)
+        }
+
+        canvas.drawBitmap(artwork, 0f, 0f, null)
+
+        decoration?.upon?.let { upon ->
+            val previousBounds = Rect(upon.bounds)
+            canvas.save()
+            canvas.clipPath(platePath)
+            try {
+                upon.setBounds(0, 0, size, size)
+                upon.draw(canvas)
+            } finally {
+                upon.bounds = previousBounds
+                canvas.restore()
+            }
+        }
+
+        sourceBitmap.recycle()
+        artwork.recycle()
+        return if (shadow) withShadow(output, platePath) else output.toDrawable(resources)
+    }
+
     // A picture an app made for its shortcut (a contact's photo) that fills
     // its frame: drawn whole across the icon's shape - the chosen one, or
     // the platform's mask with System - enlarged only as far as a round
