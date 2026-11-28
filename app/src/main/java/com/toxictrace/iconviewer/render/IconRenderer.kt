@@ -93,7 +93,8 @@ class IconRenderer(context: Context) {
         decoration: IconPackDecoration? = null,
         shape: IconShape = IconShape.SYSTEM,
         customShape: CustomShapeSpec? = null,
-        glass: IconGlass = this.glass
+        glass: IconGlass = this.glass,
+        preservePackArtwork: Boolean = false
     ): Drawable {
         val bitmap = Bitmap.createBitmap(iconSizePx, iconSizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
@@ -108,7 +109,7 @@ class IconRenderer(context: Context) {
             decoration?.backs.isNullOrEmpty() && source !is AdaptiveIconDrawable
         val shouldNormalize = reshapeLegacy != ReshapeLegacy.OFF && isRawLegacy
         // The pane's outline, when there is one: the shadow keeps clear of it.
-        val glassMask = drawSource(canvas, source, decoration, shapePath, glass)
+        val glassMask = drawSource(canvas, source, decoration, shapePath, glass, preservePackArtwork)
 
         // Glass sizes and places a legacy icon itself.
         var flat = if (shouldNormalize && glassMask == null) normalized(bitmap) else bitmap
@@ -550,7 +551,8 @@ class IconRenderer(context: Context) {
         source: Drawable,
         decoration: IconPackDecoration?,
         shapePath: Path?,
-        glass: IconGlass
+        glass: IconGlass,
+        preservePackArtwork: Boolean = false
     ): Path? {
         // Apply the selected form to the complete icon-pack composition.
         // Clipping only app artwork leaves a round iconback visible.
@@ -580,7 +582,15 @@ class IconRenderer(context: Context) {
                 null
             }
 
-            if (glassMask == null && shapePath != null) {
+            if (glassMask == null && preservePackArtwork) {
+                val oldBounds = Rect(source.bounds)
+                try {
+                    source.setBounds(0, 0, iconSizePx, iconSizePx)
+                    source.draw(canvas)
+                } finally {
+                    source.bounds = oldBounds
+                }
+            } else if (glassMask == null && shapePath != null) {
                 drawShapedBase(canvas, source, scale, hasBack = back != null)
             } else if (glassMask == null) {
                 drawBase(canvas, source, scale, hasBack = back != null)
