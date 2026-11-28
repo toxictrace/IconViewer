@@ -213,7 +213,7 @@ class IconRenderer(context: Context) {
                 val disc = if (adaptiveBackgroundOnly) PictureFrame.disc(pixels, size) else null
                 legacyTile(picture, mask)
                     ?: if (disc != null) {
-                        adaptiveDiscOnPlate(picture, mask, plated)
+                        adaptiveDiscOnPlate(picture, disc, mask, plated)
                     } else {
                         legacyDisc(picture, mask)
                     }
@@ -261,14 +261,50 @@ class IconRenderer(context: Context) {
         return bitmap
     }
 
-    // Keep a detected circular image whole. The selected shape becomes its plate,
-    // rather than a clipping mask that cuts the circle's outer edge.
-    private fun adaptiveDiscOnPlate(picture: Bitmap, plate: Path, plated: Boolean): Drawable {
+    // Fit a detected circular image inside the selected shape without cropping it.
+    private fun adaptiveDiscOnPlate(
+        picture: Bitmap,
+        disc: IntArray,
+        plate: Path,
+        plated: Boolean
+    ): Drawable {
         if (!plated) return picture.toDrawable(resources)
-        val bitmap = createBitmap(iconSizePx, iconSizePx)
+        val size = iconSizePx
+        val bitmap = createBitmap(size, size)
         val canvas = Canvas(bitmap)
         canvas.drawPath(plate, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = PLATE_COLOR })
-        canvas.drawBitmap(picture, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+
+        val mask = maskPixels(plate, size)
+        val center = (size - 1) / 2f
+        var nearestOutside = size / 2f
+        for (index in mask.indices) {
+            if ((mask[index] ushr 24) >= 128) continue
+            val dx = index % size - center
+            val dy = index / size - center
+            nearestOutside = minOf(nearestOutside, kotlin.math.sqrt(dx * dx + dy * dy))
+        }
+        // Keep antialiased artwork pixels inside the plate edge.
+        val targetRadius = (nearestOutside - 1.5f).coerceAtLeast(1f)
+        val left = disc[BakedBacking.LEFT]
+        val top = disc[BakedBacking.TOP]
+        val right = disc[BakedBacking.RIGHT]
+        val bottom = disc[BakedBacking.BOTTOM]
+        val sourceDiameter = maxOf(right - left + 1, bottom - top + 1).toFloat()
+        val scale = targetRadius * 2f / sourceDiameter
+        val sourceCenterX = (left + right + 1) / 2f
+        val sourceCenterY = (top + bottom + 1) / 2f
+
+        canvas.save()
+        canvas.translate(size / 2f, size / 2f)
+        canvas.scale(scale, scale)
+        canvas.translate(-sourceCenterX, -sourceCenterY)
+        canvas.drawBitmap(
+            picture,
+            0f,
+            0f,
+            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        )
+        canvas.restore()
         return if (shadow) withShadow(bitmap) else bitmap.toDrawable(resources)
     }
 
