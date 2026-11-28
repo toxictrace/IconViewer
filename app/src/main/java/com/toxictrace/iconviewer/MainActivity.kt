@@ -34,7 +34,7 @@ import kotlin.math.min
 
 data class AppRow(val label: String, val packageName: String, val info: ApplicationInfo)
 data class Preview(val title: String, val note: String, val bitmap: Bitmap)
-data class Inspection(val shapes: List<Preview>, val legacy: List<Preview>, val glass: List<Preview>, val report: String)
+data class Inspection(val shapes: List<Preview>, val legacy: List<Preview>, val glass: List<Preview>, val adaptive: List<Preview>, val report: String)
 
 private val iconShapes = IconShape.entries
 private val legacyModes = ReshapeLegacy.entries
@@ -164,6 +164,7 @@ private fun IconViewer() {
                     PreviewGrid("Все формы иконок", inspection!!.shapes)
                     PreviewGrid("Legacy: сравнение режимов", inspection!!.legacy)
                     PreviewGrid("Стекло: сравнение режимов", inspection!!.glass)
+                    if (inspection!!.adaptive.isNotEmpty()) PreviewGrid("AdaptiveIconDrawable: анализ слоёв", inspection!!.adaptive)
                     Text("Технический отчёт", style = MaterialTheme.typography.titleMedium)
                     Card(Modifier.fillMaxWidth()) {
                         Text(inspection!!.report, Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
@@ -252,6 +253,7 @@ private fun inspect(
     val bounds = alphaBounds(source)
     val density = context.resources.displayMetrics
     val adaptive = pm.getApplicationIcon(app.info) as? AdaptiveIconDrawable
+    val adaptiveDiagnostics = adaptive?.let { inspectAdaptiveIcon(it, context.resources) }
     val classifier = IconRenderer(context).inspectLegacyKind(pm.getApplicationIcon(app.info))
     val silhouette = SilhouetteMask.of(pixels, source.width, source.height)
     val report = buildString {
@@ -281,8 +283,14 @@ private fun inspect(
         appendLine("Glass mode: ${selectedGlass.name}")
         appendLine("Shadow: $shadow")
         appendLine("Renderer output size: ${IconRenderer(context).iconSizePx}px")
+        if (adaptiveDiagnostics != null) {
+            appendLine()
+            append(adaptiveDiagnostics.report)
+        } else {
+            appendLine("Adaptive layer diagnostics: not applicable")
+        }
     }
-    return Inspection(shapes, legacy, glass, report)
+    return Inspection(shapes, legacy, glass, adaptiveDiagnostics?.previews ?: emptyList(), report)
 }
 
 private fun drawableBitmap(drawable: Drawable): Bitmap {
