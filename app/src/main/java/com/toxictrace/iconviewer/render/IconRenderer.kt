@@ -143,13 +143,13 @@ class IconRenderer(context: Context) {
         val output = createBitmap(size, size)
         val canvas = Canvas(output)
 
-        canvas.drawPath(
-            platePath,
-            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = plateColor }
-        )
-
-        // Keep the pack's background artwork as a subtle texture over the tinted plate.
-        decoration?.backs?.firstOrNull()?.let { back ->
+        val back = decoration?.backs?.firstOrNull()
+        if (back == null) {
+            canvas.drawPath(
+                platePath,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply { color = plateColor }
+            )
+        } else {
             val backBitmap = createBitmap(size, size)
             val previousBounds = Rect(back.bounds)
             try {
@@ -158,13 +158,19 @@ class IconRenderer(context: Context) {
             } finally {
                 back.bounds = previousBounds
             }
+
+            // Enlarge iconback until its opaque pixels cover the selected shape.
+            // The shape then crops the artwork instead of exposing a second-colour plate.
+            val coverScale = iconBackCoverScale(backBitmap, platePath, size)
+            val drawnSize = size * coverScale
+            val offset = (size - drawnSize) / 2f
             canvas.save()
             canvas.clipPath(platePath)
             canvas.drawBitmap(
                 backBitmap,
-                0f,
-                0f,
-                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { alpha = 72 }
+                null,
+                RectF(offset, offset, offset + drawnSize, offset + drawnSize),
+                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             )
             canvas.restore()
             backBitmap.recycle()
@@ -590,6 +596,50 @@ class IconRenderer(context: Context) {
         } finally {
             canvas.restoreToCount(save)
         }
+    }
+
+    // Finds the smallest centered scale at which iconback covers every
+    // pixel inside the selected shape. The shape itself performs the crop.
+    private fun iconBackCoverScale(back: Bitmap, shape: Path, size: Int): Float {
+        val shapeBitmap = createBitmap(size, size)
+        Canvas(shapeBitmap).drawPath(
+            shape,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+        )
+        val testBitmap = createBitmap(size, size)
+        val testCanvas = Canvas(testBitmap)
+        val shapePixels = IntArray(size * size)
+        val backPixels = IntArray(size * size)
+        shapeBitmap.getPixels(shapePixels, 0, size, 0, 0, size, size)
+        var scale = 1f
+        while (scale <= 3f) {
+            testBitmap.eraseColor(Color.TRANSPARENT)
+            val drawnSize = size * scale
+            val offset = (size - drawnSize) / 2f
+            testCanvas.drawBitmap(
+                back,
+                null,
+                RectF(offset, offset, offset + drawnSize, offset + drawnSize),
+                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            )
+            testBitmap.getPixels(backPixels, 0, size, 0, 0, size, size)
+            var covered = true
+            for (index in shapePixels.indices) {
+                if (Color.alpha(shapePixels[index]) > 8 && Color.alpha(backPixels[index]) < 8) {
+                    covered = false
+                    break
+                }
+            }
+            if (covered) {
+                shapeBitmap.recycle()
+                testBitmap.recycle()
+                return scale
+            }
+            scale += 0.05f
+        }
+        shapeBitmap.recycle()
+        testBitmap.recycle()
+        return 3f
     }
 
     // Pick the most common opaque non-white colour for a Legacy plate.
