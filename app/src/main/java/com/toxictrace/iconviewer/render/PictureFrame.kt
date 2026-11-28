@@ -1,6 +1,6 @@
 package com.toxictrace.iconviewer.render
 
-import com.supernova.launcher.data.Pixels.alpha
+import com.toxictrace.iconviewer.render.Pixels.alpha
 import kotlin.math.sqrt
 
 // A picture an app made for its shortcut - a contact's photo, cut round or
