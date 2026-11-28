@@ -103,7 +103,7 @@ class IconRenderer(context: Context) {
         // Only raw legacy icons need it: adaptive icons and pack plates are
         // already uniform, and shaped rendering deliberately overfills.
         val isRawLegacy = shapePath == null &&
-            decoration?.back == null && source !is AdaptiveIconDrawable
+            decoration?.backs.isNullOrEmpty() && source !is AdaptiveIconDrawable
         val shouldNormalize = reshapeLegacy != ReshapeLegacy.OFF && isRawLegacy
         // The pane's outline, when there is one: the shadow keeps clear of it.
         val glassMask = drawSource(canvas, source, decoration, shapePath, glass)
@@ -426,45 +426,61 @@ class IconRenderer(context: Context) {
         shapePath: Path?,
         glass: IconGlass
     ): Path? {
-        decoration?.back?.let { back ->
-            back.setBounds(0, 0, iconSizePx, iconSizePx)
-            back.draw(canvas)
-        }
+        // Apply the selected form to the complete icon-pack composition.
+        // Clipping only app artwork leaves a round iconback visible.
+        val save = canvas.save()
+        try {
+            if (shapePath != null) canvas.clipPath(shapePath)
 
-        val scale = decoration?.scale?.takeIf { it > 0f } ?: 1f
-        // A pack's back plate is the pack's look, so its icons keep it.
-        val glassMask = if (glass != IconGlass.OFF && decoration?.back == null) {
-            val mask = glassShape(source, shapePath)
-            // The platform draws its layers at its own bleed; a chosen shape
-            // overfills as drawShapedBase does.
-            val bleed = if (source is AdaptiveIconDrawable) AdaptiveIconDrawable.getExtraInsetFraction() else 0f
-            glassPainter.drawIcon(canvas, source, mask, glass, bleed)
-            mask
-        } else {
-            null
-        }
-        if (glassMask == null && shapePath != null) {
-            canvas.save()
-            canvas.clipPath(shapePath)
-            drawShapedBase(canvas, source, scale, hasBack = decoration?.back != null)
-            canvas.restore()
-        } else if (glassMask == null) {
-            drawBase(canvas, source, scale, hasBack = decoration?.back != null)
-        }
-
-        decoration?.mask?.let { mask ->
-            val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+            // Match Supernova's iconback ordering: use the first declared back.
+            val back = decoration?.backs?.firstOrNull()
+            back?.let {
+                it.setBounds(0, 0, iconSizePx, iconSizePx)
+                it.draw(canvas)
             }
-            val maskBitmap = drawableToBitmap(mask)
-            canvas.drawBitmap(maskBitmap, null, android.graphics.Rect(0, 0, iconSizePx, iconSizePx), maskPaint)
-        }
 
-        decoration?.upon?.let { upon ->
-            upon.setBounds(0, 0, iconSizePx, iconSizePx)
-            upon.draw(canvas)
+            val scale = decoration?.scale?.takeIf { it > 0f } ?: 1f
+            val glassMask = if (glass != IconGlass.OFF && back == null) {
+                val mask = glassShape(source, shapePath)
+                // The platform draws its layers at their normal adaptive bleed.
+                val bleed = if (source is AdaptiveIconDrawable) {
+                    AdaptiveIconDrawable.getExtraInsetFraction()
+                } else {
+                    0f
+                }
+                glassPainter.drawIcon(canvas, source, mask, glass, bleed)
+                mask
+            } else {
+                null
+            }
+
+            if (glassMask == null && shapePath != null) {
+                drawShapedBase(canvas, source, scale, hasBack = back != null)
+            } else if (glassMask == null) {
+                drawBase(canvas, source, scale, hasBack = back != null)
+            }
+
+            decoration?.mask?.let { mask ->
+                val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+                }
+                val maskBitmap = drawableToBitmap(mask)
+                canvas.drawBitmap(
+                    maskBitmap,
+                    null,
+                    android.graphics.Rect(0, 0, iconSizePx, iconSizePx),
+                    maskPaint
+                )
+            }
+
+            decoration?.upon?.let { upon ->
+                upon.setBounds(0, 0, iconSizePx, iconSizePx)
+                upon.draw(canvas)
+            }
+            return glassMask
+        } finally {
+            canvas.restoreToCount(save)
         }
-        return glassMask
     }
 
     // Pick the most common opaque non-white colour for a Legacy plate.

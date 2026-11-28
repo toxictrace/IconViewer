@@ -91,11 +91,11 @@ class IconPackRepository(private val context: Context) {
     fun decoration(component: String): IconPackDecoration? {
         val resources = packResources ?: return null
         val packageName = loadedPackage ?: return null
-        val back = select(backs, component)?.let { drawable(it, resources, packageName) }
+        val backDrawables = backs.mapNotNull { drawable(it, resources, packageName) }
         val mask = select(masks, component)?.let { drawable(it, resources, packageName) }
         val upon = select(overlays, component)?.let { drawable(it, resources, packageName) }
-        if (back == null && mask == null && upon == null) return null
-        return IconPackDecoration(back = back, mask = mask, upon = upon, scale = scale)
+        if (backDrawables.isEmpty() && mask == null && upon == null) return null
+        return IconPackDecoration(backs = backDrawables, mask = mask, upon = upon, scale = scale)
     }
 
     private fun select(names: List<String>, component: String): String? {
