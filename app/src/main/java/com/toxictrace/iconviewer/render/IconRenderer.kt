@@ -272,7 +272,7 @@ class IconRenderer(context: Context) {
         val size = iconSizePx
         val bitmap = createBitmap(size, size)
         val canvas = Canvas(bitmap)
-        canvas.drawPath(plate, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = PLATE_COLOR })
+        canvas.drawPath(plate, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = legacyPlateColor(picture) })
 
         val mask = maskPixels(plate, size)
         val center = (size - 1) / 2f
@@ -467,12 +467,48 @@ class IconRenderer(context: Context) {
         return glassMask
     }
 
+    // Pick the most common opaque non-white colour for a Legacy plate.
+    // Quantized buckets avoid treating tiny RGB variations as separate colours.
+    private fun legacyPlateColor(bitmap: Bitmap): Int {
+        val width = bitmap.width
+        val height = bitmap.height
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        val counts = HashMap<Int, Int>()
+        val sums = HashMap<Int, IntArray>()
+        for (pixel in pixels) {
+            val alpha = Color.alpha(pixel)
+            if (alpha < 128) continue
+            val red = Color.red(pixel)
+            val green = Color.green(pixel)
+            val blue = Color.blue(pixel)
+            if (red >= 224 && green >= 224 && blue >= 224 &&
+                maxOf(red, green, blue) - minOf(red, green, blue) <= 24
+            ) continue
+            val key = ((red shr 4) shl 8) or ((green shr 4) shl 4) or (blue shr 4)
+            counts[key] = (counts[key] ?: 0) + 1
+            val sum = sums.getOrPut(key) { IntArray(3) }
+            sum[0] += red
+            sum[1] += green
+            sum[2] += blue
+        }
+        val dominant = counts.maxByOrNull { it.value }?.key ?: return PLATE_COLOR
+        val count = counts.getValue(dominant)
+        val sum = sums.getValue(dominant)
+        val darken = 0.78f
+        return Color.rgb(
+            (sum[0] / count * darken).roundToInt().coerceIn(0, 255),
+            (sum[1] / count * darken).roundToInt().coerceIn(0, 255),
+            (sum[2] / count * darken).roundToInt().coerceIn(0, 255)
+        )
+    }
+
     // A neutral plate - rounded, or cut to a chosen shape - with the icon
     // content inset onto it, matching the footprint adaptive icons render at.
     private fun withPlate(bitmap: Bitmap, shapePath: Path? = null, content: Float = PLATE_CONTENT): Bitmap {
         val output = Bitmap.createBitmap(iconSizePx, iconSizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(output)
-        val platePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = PLATE_COLOR }
+        val platePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = legacyPlateColor(bitmap) }
         canvas.drawPath(shapePath ?: platePath(iconSizePx, PLATE_RADIUS_FRACTION), platePaint)
         val inset = (iconSizePx * (1f - content) / 2f)
         canvas.drawBitmap(
