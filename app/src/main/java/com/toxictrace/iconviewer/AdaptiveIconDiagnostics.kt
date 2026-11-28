@@ -16,6 +16,7 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.view.Gravity
+import org.xmlpull.v1.XmlPullParser
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
@@ -143,6 +144,81 @@ internal fun appAndDeviceDiagnostics(context: Context, app: AppRow): String {
         appendLine("Locale list: ${config.locales.toLanguageTags()}")
         appendLine("Resource configuration: $config")
     }
+}
+
+
+internal fun iconResourceXmlDiagnostics(context: Context, app: AppRow): String {
+    val resources = context.packageManager.getResourcesForApplication(app.packageName)
+    val visited = mutableSetOf<Int>()
+    val output = StringBuilder()
+
+    fun inspectResource(resourceId: Int, depth: Int, label: String) {
+        val indent = "  ".repeat(depth)
+        if (resourceId == 0) {
+            output.appendLine("$indent[$label] Resource ID is zero")
+            return
+        }
+        if (!visited.add(resourceId)) {
+            output.appendLine("$indent[$label] Already inspected: $resourceId")
+            return
+        }
+        val resourceName = runCatching { resources.getResourceName(resourceId) }.getOrElse { "unknown:$resourceId" }
+        val resourceType = runCatching { resources.getResourceTypeName(resourceId) }.getOrDefault("unknown")
+        output.appendLine("$indent[$label]")
+        output.appendLine("$indent Resource: $resourceName")
+        output.appendLine("$indent Resource ID: 0x${resourceId.toString(16)}")
+        output.appendLine("$indent Resource type: $resourceType")
+
+        val parser = runCatching { resources.getXml(resourceId) }.getOrNull()
+        if (parser == null) {
+            output.appendLine("$indent XML: unavailable; resource may be a bitmap or non-XML drawable")
+            return
+        }
+        val referencedDrawables = mutableListOf<Pair<Int, String>>()
+        try {
+            var event = parser.eventType
+            while (event != XmlPullParser.END_DOCUMENT) {
+                if (event == XmlPullParser.START_TAG) {
+                    output.appendLine("$indent Tag: <${parser.name}> depth=${parser.depth}")
+                    for (index in 0 until parser.attributeCount) {
+                        val namespace = parser.getAttributeNamespace(index).takeIf { it.isNotBlank() } ?: "no-namespace"
+                        val name = parser.getAttributeName(index)
+                        val rawValue = parser.getAttributeValue(index) ?: "null"
+                        val shownValue = if (rawValue.length > 4096) rawValue.take(4096) + "...[truncated; length=${rawValue.length}]" else rawValue
+                        val referencedId = parser.getAttributeResourceValue(index, 0)
+                        val referencedName = if (referencedId != 0) {
+                            runCatching { resources.getResourceName(referencedId) }.getOrElse { "unknown:$referencedId" }
+                        } else "none"
+                        output.appendLine("$indent   $namespace:$name='$shownValue' resource=$referencedName")
+                        if (referencedId != 0 && name in setOf("drawable", "src", "background", "foreground", "monochrome")) {
+                            val type = runCatching { resources.getResourceTypeName(referencedId) }.getOrDefault("")
+                            if (type == "drawable" || type == "mipmap" || type == "xml") {
+                                referencedDrawables += referencedId to name
+                            }
+                        }
+                    }
+                }
+                event = parser.next()
+            }
+        } catch (error: Exception) {
+            output.appendLine("$indent XML parse error: ${error.javaClass.name}: ${error.message}")
+        } finally {
+            parser.close()
+        }
+        if (depth < 4) {
+            referencedDrawables.distinctBy { it.first }.forEach { (childId, childLabel) ->
+                inspectResource(childId, depth + 1, "Referenced $childLabel")
+            }
+        } else if (referencedDrawables.isNotEmpty()) {
+            output.appendLine("$indent Nested XML inspection stopped at depth limit")
+        }
+    }
+
+    output.appendLine("[APPLICATION ICON RESOURCE XML]")
+    output.appendLine("Package: ${app.packageName}")
+    output.appendLine("Declared icon resource ID: ${app.info.icon}")
+    inspectResource(app.info.icon, 0, "Application icon")
+    return output.toString()
 }
 
 internal fun previewDiagnostics(title: String, previews: List<Preview>): String = buildString {
@@ -282,7 +358,7 @@ internal fun inspectAdaptiveIcon(source: AdaptiveIconDrawable, resources: Resour
     report.appendLine("Full bleed images expose the complete child bounds.")
     report.appendLine("Manual layer composite does not apply the adaptive mask.")
     report.appendLine("Android preview is drawn by AdaptiveIconDrawable with its platform mask.")
-    report.appendLine("Public API does not expose app-authored XML layer inset values directly.")
+    report.appendLine("AdaptiveIconDrawable API omits source XML inset attributes; referenced resource XML is inspected separately when available.")
     report.appendLine("Actual child bounds assigned during draw are recorded above.")
     report.appendLine()
     report.append(previewDiagnostics("ADAPTIVE PREVIEW PIXEL ANALYSIS", previews))

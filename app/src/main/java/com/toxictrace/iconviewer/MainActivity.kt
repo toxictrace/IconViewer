@@ -286,6 +286,8 @@ private fun inspect(
         appendLine()
         append(appAndDeviceDiagnostics(context, app))
         appendLine()
+        append(iconResourceXmlDiagnostics(context, app))
+        appendLine()
         append(describeDrawable(sourceDrawable, "SOURCE APPLICATION DRAWABLE"))
         appendLine()
         append(IconRenderer(context).apply {
