@@ -8,6 +8,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.AdaptiveIconDrawable
@@ -17,6 +19,8 @@ import android.graphics.drawable.Drawable
 import android.os.Build
 import android.view.Gravity
 import org.xmlpull.v1.XmlPullParser
+import java.nio.ByteBuffer
+import java.security.MessageDigest
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
@@ -246,8 +250,9 @@ internal fun inspectAdaptiveIcon(source: AdaptiveIconDrawable, resources: Resour
     report.appendLine("Drawable class: ${source.javaClass.name}")
     report.appendLine("Intrinsic size: ${source.intrinsicWidth}x${source.intrinsicHeight}")
     report.appendLine("Bounds before diagnostics: ${source.bounds.flattenToString()}")
-    report.appendLine("Extra inset fraction: ${AdaptiveIconDrawable.getExtraInsetFraction()}")
-    report.appendLine("Layer bleed per side: ${format(AdaptiveIconDrawable.getExtraInsetFraction() * 100)}% of parent bounds")
+    val platformInsetFraction = AdaptiveIconDrawable.getExtraInsetFraction()
+    report.appendLine("Extra inset fraction: $platformInsetFraction")
+    report.appendLine("Layer bleed per side: ${format(platformInsetFraction * 100)}% of parent bounds")
     report.appendLine("Monochrome layer available: ${sourceMonochrome != null}")
     report.appendLine()
     report.append(describeDrawable(sourceBackground, "SOURCE BACKGROUND DRAWABLE"))
@@ -266,6 +271,7 @@ internal fun inspectAdaptiveIcon(source: AdaptiveIconDrawable, resources: Resour
     val canvasWidth = (width * scale).toInt().coerceAtLeast(1)
     val canvasHeight = (height * scale).toInt().coerceAtLeast(1)
     val viewport = Rect(0, 0, canvasWidth, canvasHeight)
+    report.appendLine("Expected child bleed at viewport size: ${(canvasWidth * platformInsetFraction).toInt()}px horizontal, ${(canvasHeight * platformInsetFraction).toInt()}px vertical")
     val parentBitmap = Bitmap.createBitmap(canvasWidth, canvasHeight, Bitmap.Config.ARGB_8888)
     val actualBackgroundBounds: Rect
     val actualForegroundBounds: Rect
@@ -304,6 +310,16 @@ internal fun inspectAdaptiveIcon(source: AdaptiveIconDrawable, resources: Resour
         drawBitmap(backgroundViewport, 0f, 0f, null)
         drawBitmap(foregroundViewport, 0f, 0f, null)
     }
+    val maskCoverage = Bitmap.createBitmap(canvasWidth, canvasHeight, Bitmap.Config.ARGB_8888)
+    Canvas(maskCoverage).drawPath(maskPath, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+    val maskedComposite = Bitmap.createBitmap(canvasWidth, canvasHeight, Bitmap.Config.ARGB_8888)
+    Canvas(maskedComposite).apply {
+        drawBitmap(rawComposite, 0f, 0f, null)
+        drawBitmap(maskCoverage, 0f, 0f, Paint().apply {
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+        })
+    }
+    maskCoverage.recycle()
     val foregroundChecker = checkerboard(canvasWidth, canvasHeight).also {
         Canvas(it).drawBitmap(foregroundViewport, 0f, 0f, null)
     }
@@ -338,6 +354,7 @@ internal fun inspectAdaptiveIcon(source: AdaptiveIconDrawable, resources: Resour
     }
 
     previews += Preview("Adaptive: Android", "Штатная композиция с adaptive mask", parentBitmap)
+    previews += Preview("Adaptive: manual masked layers", "Background + foreground с фактической platform mask", maskedComposite)
     previews += Preview("Platform mask", "Фактический mask path AdaptiveIconDrawable", maskBitmap)
     previews += Preview("Background viewport", "Фоновый слой в координатах родительской иконки", backgroundViewport)
     previews += Preview("Foreground viewport", "Передний слой в координатах родительской иконки", foregroundViewport)
@@ -348,6 +365,14 @@ internal fun inspectAdaptiveIcon(source: AdaptiveIconDrawable, resources: Resour
     previews += Preview("Layers composite", "Background + foreground без adaptive mask", rawComposite)
     if (monochrome != null) previews += Preview("Monochrome", "Монохромный слой без системной тонировки", monochrome)
     if (monochromeChecker != null) previews += Preview("Monochrome checker", "Монохромный слой на шахматной подложке", monochromeChecker)
+
+    report.appendLine("[PIXEL-LEVEL ADAPTIVE LAYER VERIFICATION]")
+    report.append(pixelComparison("Background viewport vs foreground viewport", backgroundViewport, foregroundViewport))
+    report.append(pixelComparison("Background full bleed vs foreground full bleed", backgroundFull, foregroundFull))
+    report.append(pixelComparison("Android AdaptiveIconDrawable vs manual masked layers", parentBitmap, maskedComposite))
+    report.appendLine("Foreground alpha is measured on the uncomposited Foreground viewport bitmap.")
+    report.appendLine("Checkerboard previews are visual aids and are excluded from layer alpha conclusions.")
+    report.appendLine()
 
     report.appendLine("[ADAPTIVE LAYER COORDINATES]")
     report.appendLine("Background viewport bounds: ${actualBackgroundBounds.flattenToString()}")
@@ -499,6 +524,46 @@ internal fun analyzeBitmap(bitmap: Bitmap): String {
         appendLine("RGB max: $redMax, $greenMax, $blueMax")
         appendLine("Quantized unique colors (5 bits/channel): ${colors.size}")
         appendLine("Most frequent quantized colors: $topColors")
+    }
+}
+
+internal fun pixelComparison(label: String, first: Bitmap, second: Bitmap): String {
+    if (first.width != second.width || first.height != second.height) {
+        return "[$label] Dimensions differ: ${first.width}x${first.height} vs ${second.width}x${second.height}\n"
+    }
+    val count = first.width * first.height
+    val firstPixels = IntArray(count)
+    val secondPixels = IntArray(count)
+    first.getPixels(firstPixels, 0, first.width, 0, 0, first.width, first.height)
+    second.getPixels(secondPixels, 0, second.width, 0, 0, second.width, second.height)
+    var equal = 0
+    var alphaDifferent = 0
+    var firstOnlyVisible = 0
+    var secondOnlyVisible = 0
+    for (index in 0 until count) {
+        val a = firstPixels[index]
+        val b = secondPixels[index]
+        if (a == b) equal++
+        if (Color.alpha(a) != Color.alpha(b)) alphaDifferent++
+        if (Color.alpha(a) > 0 && Color.alpha(b) == 0) firstOnlyVisible++
+        if (Color.alpha(a) == 0 && Color.alpha(b) > 0) secondOnlyVisible++
+    }
+    fun hash(pixels: IntArray): String {
+        val buffer = ByteBuffer.allocate(pixels.size * Int.SIZE_BYTES)
+        pixels.forEach { buffer.putInt(it) }
+        return MessageDigest.getInstance("SHA-256").digest(buffer.array()).joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
+    }
+    return buildString {
+        appendLine("[$label]")
+        appendLine("Dimensions: ${first.width}x${first.height}")
+        appendLine("Pixel-identical: ${equal == count}")
+        appendLine("Equal pixels: $equal / $count")
+        appendLine("Different pixels: ${count - equal}")
+        appendLine("Alpha-different pixels: $alphaDifferent")
+        appendLine("Visible only in first: $firstOnlyVisible")
+        appendLine("Visible only in second: $secondOnlyVisible")
+        appendLine("First SHA-256: ${hash(firstPixels)}")
+        appendLine("Second SHA-256: ${hash(secondPixels)}")
     }
 }
 

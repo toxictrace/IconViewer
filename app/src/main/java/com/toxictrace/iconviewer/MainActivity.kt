@@ -302,6 +302,17 @@ private fun inspect(
         if (adaptiveDiagnostics != null) {
             appendLine()
             append(adaptiveDiagnostics.report)
+            val systemOutput = shapes.firstOrNull { it.title == IconShape.SYSTEM.name }?.bitmap
+            val androidOutput = adaptiveDiagnostics.previews.firstOrNull { it.title == "Adaptive: Android" }?.bitmap
+            if (systemOutput != null && androidOutput != null) {
+                appendLine()
+                appendLine("[ICONVIEW SYSTEM OUTPUT VS ANDROID ADAPTIVE OUTPUT]")
+                if (selectedGlass == IconGlass.OFF && !shadow) {
+                    append(pixelComparison("IconRenderer SYSTEM vs AdaptiveIconDrawable", systemOutput, androidOutput))
+                } else {
+                    appendLine("Comparison skipped: Glass or Shadow changes the renderer output.")
+                }
+            }
         } else {
             appendLine("Adaptive layer diagnostics: not applicable")
         }

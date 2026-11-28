@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
@@ -67,8 +68,8 @@ class IconRenderer(context: Context) {
         appendLine("Base icon size: ${ICON_SIZE_DP}dp")
         appendLine("Legacy inset fraction: $LEGACY_INSET_FRACTION")
         appendLine("Legacy shape fill: $LEGACY_SHAPE_FILL")
-        appendLine("Adaptive bleed: $ADAPTIVE_BLEED")
-        appendLine("Platform bleed: $PLATFORM_BLEED")
+        appendLine("Adaptive platform inset fraction: ${AdaptiveIconDrawable.getExtraInsetFraction()}")
+        appendLine("Adaptive bleed at current size: ${(iconSizePx * AdaptiveIconDrawable.getExtraInsetFraction()).roundToInt()}px")
         appendLine("Normalized content fraction: $NORMALIZED_CONTENT")
         appendLine("Alpha threshold: $ALPHA_THRESHOLD")
         appendLine("Plate color ARGB: 0x${PLATE_COLOR.toUInt().toString(16)}")
@@ -326,7 +327,7 @@ class IconRenderer(context: Context) {
             val mask = glassShape(source, shapePath)
             // The platform draws its layers at its own bleed; a chosen shape
             // overfills as drawShapedBase does.
-            val bleed = if (shapePath != null) ADAPTIVE_BLEED else PLATFORM_BLEED
+            val bleed = if (source is AdaptiveIconDrawable) AdaptiveIconDrawable.getExtraInsetFraction() else 0f
             glassPainter.drawIcon(canvas, source, mask, glass, bleed)
             mask
         } else {
@@ -481,10 +482,19 @@ class IconRenderer(context: Context) {
         if (source is AdaptiveIconDrawable) {
             // Draw the adaptive layers directly so our shape replaces the
             // platform mask instead of compounding with it.
-            val bleed = (iconSizePx * ADAPTIVE_BLEED).roundToInt()
-            val bounds = android.graphics.Rect(-bleed, -bleed, iconSizePx + bleed, iconSizePx + bleed)
-            source.background?.let { it.bounds = bounds; it.draw(canvas) }
-            source.foreground?.let { it.bounds = bounds; it.draw(canvas) }
+            val bleed = (iconSizePx * AdaptiveIconDrawable.getExtraInsetFraction()).roundToInt()
+            val bounds = Rect(-bleed, -bleed, iconSizePx + bleed, iconSizePx + bleed)
+            val background = source.background
+            val foreground = source.foreground
+            val previousBackgroundBounds = background?.let { Rect(it.bounds) }
+            val previousForegroundBounds = foreground?.let { Rect(it.bounds) }
+            try {
+                background?.let { it.bounds = bounds; it.draw(canvas) }
+                foreground?.let { it.bounds = bounds; it.draw(canvas) }
+            } finally {
+                if (background != null && previousBackgroundBounds != null) background.bounds = previousBackgroundBounds
+                if (foreground != null && previousForegroundBounds != null) foreground.bounds = previousForegroundBounds
+            }
             return
         }
         if (hasBack) {
@@ -525,9 +535,6 @@ class IconRenderer(context: Context) {
         private const val ICON_SIZE_DP = 48f
         private const val LEGACY_INSET_FRACTION = 0.04f
         private const val LEGACY_SHAPE_FILL = 1.18f
-        private const val ADAPTIVE_BLEED = 0.12f
-        // AdaptiveIconDrawable's own: its layers reach a quarter past the icon.
-        private const val PLATFORM_BLEED = 0.25f
         private const val NORMALIZED_CONTENT = 0.72f
         private const val ALPHA_THRESHOLD = 40
         // White like the platform's default adaptive plate; content sits at
