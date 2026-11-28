@@ -233,19 +233,20 @@ class IconRenderer(context: Context) {
         // InsetDrawable's XML inset is applied after the adaptive layer bleed.
         // For a full-canvas circle, that makes the child extend beyond all four bitmap edges.
         if (background is InsetDrawable) {
-            val content = background.drawable
-            val previousBounds = Rect(content.bounds)
-            val candidate = createBitmap(size, size)
-            try {
-                content.setBounds(0, 0, size, size)
-                content.draw(Canvas(candidate))
-            } finally {
-                content.bounds = previousBounds
+            background.drawable?.let { content ->
+                val previousBounds = Rect(content.bounds)
+                val candidate = createBitmap(size, size)
+                try {
+                    content.setBounds(0, 0, size, size)
+                    content.draw(Canvas(candidate))
+                } finally {
+                    content.bounds = previousBounds
+                }
+                val pixels = IntArray(size * size)
+                candidate.getPixels(pixels, 0, size, 0, 0, size, size)
+                if (PictureFrame.disc(pixels, size) != null) return candidate
+                candidate.recycle()
             }
-            val pixels = IntArray(size * size)
-            candidate.getPixels(pixels, 0, size, 0, 0, size, size)
-            if (PictureFrame.disc(pixels, size) != null) return candidate
-            candidate.recycle()
         }
 
         val bleed = (size * AdaptiveIconDrawable.getExtraInsetFraction()).roundToInt()
