@@ -499,7 +499,26 @@ class IconRenderer(context: Context) {
         val pixels = IntArray(size * size)
         picture.getPixels(pixels, 0, size, 0, 0, size, size)
         val box = PictureFrame.disc(pixels, size) ?: return null
-        return filledMask(picture, box, mask, 1f)
+
+        // A circular legacy icon must expand to the selected mask's farthest
+        // point. The mask then crops only the excess outside the chosen shape.
+        val maskPixels = maskPixels(mask, size)
+        val center = size / 2f
+        var farthestSquared = 0f
+        for (index in maskPixels.indices) {
+            if (Color.alpha(maskPixels[index]) <= 8) continue
+            val dx = index % size + 0.5f - center
+            val dy = index / size + 0.5f - center
+            farthestSquared = maxOf(farthestSquared, dx * dx + dy * dy)
+        }
+
+        val sourceDiameter = maxOf(
+            box[BakedBacking.RIGHT] - box[BakedBacking.LEFT] + 1,
+            box[BakedBacking.BOTTOM] - box[BakedBacking.TOP] + 1
+        ).toFloat()
+        val targetDiameter = kotlin.math.sqrt(farthestSquared) * 2f
+        val cover = (targetDiameter / sourceDiameter).coerceAtLeast(1f)
+        return filledMask(picture, box, mask, cover)
     }
 
     // A legacy logo: whole, at the uniform size, on a plate cut to the
