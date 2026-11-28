@@ -189,7 +189,7 @@ private fun IconViewer() {
                         Text("Копировать Stack Trace")
                     }
                 } else {
-                    if (inspection!!.packSourcePreview != null) PreviewGrid("Иконпак: исходный ресурс без IconRenderer", listOf(inspection!!.packSourcePreview))
+                    inspection!!.packSourcePreview?.let { PreviewGrid("Иконпак: исходный ресурс без IconRenderer", listOf(it)) }
                     if (inspection!!.packPreviews.isNotEmpty()) PreviewGrid("Иконпак: все формы", inspection!!.packPreviews)
                     inspection!!.packStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     PreviewGrid("Все формы иконок", inspection!!.shapes)
