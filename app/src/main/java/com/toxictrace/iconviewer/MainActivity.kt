@@ -289,7 +289,13 @@ private fun inspect(
                 this.shadow = shadow
             }
             val output = when {
-                packIcon != null -> engine.renderOwnIcon(packIcon, form, custom, selectedGlass)
+                packIcon != null -> engine.render(
+                    packIcon,
+                    packDecoration,
+                    form,
+                    custom,
+                    selectedGlass
+                )
                 packDecoration != null -> engine.render(
                     pm.getApplicationIcon(app.info),
                     packDecoration,
@@ -300,10 +306,10 @@ private fun inspect(
                 else -> null
             }
             output?.let {
-                val note = if (packIcon != null) {
-                    "Иконка из appfilter.xml"
-                } else {
-                    "iconback / iconmask / iconupon"
+                val note = when {
+                    packIcon != null && packDecoration != null -> "appfilter.xml + iconback / iconmask / iconupon"
+                    packIcon != null -> "Тематическая иконка, маска выбранной формы"
+                    else -> "iconback / iconmask / iconupon"
                 }
                 Preview(form.name, note, IconRenderer.bitmapOf(it) ?: drawableBitmap(it))
             }
@@ -351,7 +357,7 @@ private fun inspect(
         appendLine("Solid-tile ink silhouette detected: ${silhouette != null}")
         appendLine("Display density: ${density.density} (${density.densityDpi} dpi)")
         appendLine("Selected icon pack: ${packPackage ?: "not selected"}")
-        appendLine("Icon pack rendered forms: ${if (packPreviews.isEmpty()) packStatus ?: "not selected" else packPreviews.joinToString { it.title }}")
+        appendLine("Icon pack rendered forms: ${if (packPreviews.isEmpty()) packStatus ?: "not selected" else packPreviews.joinToString { "${it.title} [${it.note}]" }}")
         appendLine("Selected shape: ${selectedShape.name}")
         appendLine("Custom radii TL/TR/BR/BL: ${custom.radii.joinToString()}")
         appendLine("Custom cuts TL/TR/BR/BL: ${custom.cuts.joinToString()}")
