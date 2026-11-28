@@ -251,7 +251,7 @@ private fun inspect(
     val visible = pixels.count { Color.alpha(it) > 0 }
     val bounds = alphaBounds(source)
     val density = context.resources.displayMetrics
-    val adaptive = sourceDrawable as? AdaptiveIconDrawable
+    val adaptive = pm.getApplicationIcon(app.info) as? AdaptiveIconDrawable
     val classifier = IconRenderer(context).inspectLegacyKind(pm.getApplicationIcon(app.info))
     val silhouette = SilhouetteMask.of(pixels, source.width, source.height)
     val report = buildString {
