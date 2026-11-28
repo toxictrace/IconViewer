@@ -7,6 +7,8 @@ import android.content.Context
 import android.graphics.*
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.DrawableWrapper
+import android.graphics.drawable.LayerDrawable
 import android.os.Bundle
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
@@ -35,7 +37,7 @@ import kotlin.math.min
 
 data class AppRow(val label: String, val packageName: String, val info: ApplicationInfo, val className: String)
 data class Preview(val title: String, val note: String, val bitmap: Bitmap)
-data class Inspection(val shapes: List<Preview>, val legacy: List<Preview>, val glass: List<Preview>, val adaptive: List<Preview>, val packPreviews: List<Preview>, val packStatus: String?, val report: String)
+data class Inspection(val shapes: List<Preview>, val legacy: List<Preview>, val glass: List<Preview>, val adaptive: List<Preview>, val packPreviews: List<Preview>, val packSourcePreview: Preview?, val packStatus: String?, val report: String)
 
 private val iconShapes = IconShape.entries
 private val legacyModes = ReshapeLegacy.entries
@@ -187,6 +189,7 @@ private fun IconViewer() {
                         Text("Копировать Stack Trace")
                     }
                 } else {
+                    if (inspection!!.packSourcePreview != null) PreviewGrid("Иконпак: исходный ресурс без IconRenderer", listOf(inspection!!.packSourcePreview))
                     if (inspection!!.packPreviews.isNotEmpty()) PreviewGrid("Иконпак: все формы", inspection!!.packPreviews)
                     inspection!!.packStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     PreviewGrid("Все формы иконок", inspection!!.shapes)
@@ -279,6 +282,21 @@ private fun inspect(
         IconPackRepository(context).also { it.load(packageName) }
     }
     val packComponent = "${app.packageName}/${app.className}"
+    val packSourceDrawable = packRepository?.themedIcon(app.packageName, app.className)
+    val packSourceBitmap = packSourceDrawable?.let(::drawableBitmap)
+    val packSourcePreview = packSourceBitmap?.let { bitmap ->
+        val bounds = alphaBounds(bitmap)
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        val visible = pixels.count { Color.alpha(it) > 0 }
+        Preview(
+            "Исходник appfilter",
+            "${packSourceDrawable?.javaClass?.name}; alpha=${bounds?.flattenToString() ?: "empty"}; visible=$visible",
+            bitmap
+        )
+    }
+    val packSourceReport = packSourceDrawable?.let { describePackDrawable(it) }
+        ?: "No themed appfilter drawable resolved for this application.\n"
     val packPreviews = if (packRepository != null) {
         iconShapes.mapNotNull { form ->
             val packIcon = packRepository.themedIcon(app.packageName, app.className)
@@ -359,6 +377,9 @@ private fun inspect(
         appendLine("Display density: ${density.density} (${density.densityDpi} dpi)")
         appendLine("Selected icon pack: ${packPackage ?: "not selected"}")
         appendLine("Icon pack rendered forms: ${if (packPreviews.isEmpty()) packStatus ?: "not selected" else packPreviews.joinToString { "${it.title} [${it.note}]" }}")
+        appendLine()
+        appendLine("[ICON PACK SOURCE DRAWABLE TREE]")
+        append(packSourceReport)
         appendLine("Selected shape: ${selectedShape.name}")
         appendLine("Custom radii TL/TR/BR/BL: ${custom.radii.joinToString()}")
         appendLine("Custom cuts TL/TR/BR/BL: ${custom.cuts.joinToString()}")
@@ -412,7 +433,7 @@ private fun inspect(
             appendLine("Adaptive layer diagnostics: not applicable")
         }
     }
-    return Inspection(shapes, legacy, glass, adaptiveDiagnostics?.previews ?: emptyList(), packPreviews, packStatus, report)
+    return Inspection(shapes, legacy, glass, adaptiveDiagnostics?.previews ?: emptyList(), packPreviews, packSourcePreview, packStatus, report)
 }
 
 private fun drawableBitmap(drawable: Drawable): Bitmap {
@@ -442,6 +463,37 @@ private fun alphaBounds(bitmap: Bitmap): Rect? {
         }
     }
     return if (right < left || bottom < top) null else Rect(left, top, right + 1, bottom + 1)
+}
+
+
+private fun describePackDrawable(drawable: Drawable, depth: Int = 0): String = buildString {
+    val indent = "  ".repeat(depth)
+    appendLine("${indent}Class: ${drawable.javaClass.name}")
+    appendLine("${indent}Intrinsic: ${drawable.intrinsicWidth}x${drawable.intrinsicHeight}")
+    appendLine("${indent}Bounds: ${drawable.bounds.flattenToString()}")
+    when (drawable) {
+        is AdaptiveIconDrawable -> {
+            drawable.background?.let {
+                appendLine("${indent}Adaptive background:")
+                append(describePackDrawable(it, depth + 1))
+            }
+            drawable.foreground?.let {
+                appendLine("${indent}Adaptive foreground:")
+                append(describePackDrawable(it, depth + 1))
+            }
+        }
+        is DrawableWrapper -> drawable.drawable?.let {
+            appendLine("${indent}Wrapped drawable:")
+            append(describePackDrawable(it, depth + 1))
+        }
+        is LayerDrawable -> {
+            appendLine("${indent}Layer count: ${drawable.numberOfLayers}")
+            for (index in 0 until drawable.numberOfLayers) {
+                appendLine("${indent}Layer $index:")
+                append(describePackDrawable(drawable.getDrawable(index), depth + 1))
+            }
+        }
+    }
 }
 
 private fun copyText(context: Context, value: String) {
