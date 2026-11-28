@@ -96,7 +96,12 @@ private fun IconViewer() {
                 runCatching { inspect(context, app, shape, reshape, glass, shadow, custom) }
             }
             result.onSuccess { inspection = it }
-                .onFailure { inspectionError = it.message ?: it.javaClass.simpleName }
+                .onFailure { error ->
+                    inspectionError = buildString {
+                        appendLine("${error.javaClass.name}: ${error.message ?: "No message"}")
+                        append(error.stackTraceToString())
+                    }
+                }
         }
     }
 
@@ -157,9 +162,15 @@ private fun IconViewer() {
                         }
                     }
                 }
-                if (inspection == null) {
-                    Text(inspectionError ?: "Подготовка диагностических изображений…")
+                if (inspection == null && inspectionError == null) {
+                    Text("Подготовка диагностических изображений…")
                     CircularProgressIndicator()
+                } else if (inspectionError != null) {
+                    Text("Не удалось сформировать диагностику", style = MaterialTheme.typography.titleMedium)
+                    Text(inspectionError!!, style = MaterialTheme.typography.bodySmall)
+                    Button(onClick = { copyText(context, inspectionError!!) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Копировать Stack Trace")
+                    }
                 } else {
                     PreviewGrid("Все формы иконок", inspection!!.shapes)
                     PreviewGrid("Legacy: сравнение режимов", inspection!!.legacy)
@@ -284,9 +295,13 @@ private fun inspect(
         appendLine("Shadow: $shadow")
         appendLine("Renderer output size: ${IconRenderer(context).iconSizePx}px")
         appendLine()
-        append(appAndDeviceDiagnostics(context, app))
+        append(runCatching { appAndDeviceDiagnostics(context, app) }.getOrElse { error ->
+            "[APPLICATION / DEVICE DIAGNOSTICS ERROR] ${error.javaClass.name}: ${error.message}\n"
+        })
         appendLine()
-        append(iconResourceXmlDiagnostics(context, app))
+        append(runCatching { iconResourceXmlDiagnostics(context, app) }.getOrElse { error ->
+            "[APPLICATION ICON RESOURCE XML ERROR] ${error.javaClass.name}: ${error.message}\n"
+        })
         appendLine()
         append(describeDrawable(sourceDrawable, "SOURCE APPLICATION DRAWABLE"))
         appendLine()

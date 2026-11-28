@@ -207,7 +207,7 @@ internal fun iconResourceXmlDiagnostics(context: Context, app: AppRow): String {
         } catch (error: Exception) {
             output.appendLine("$indent XML parse error: ${error.javaClass.name}: ${error.message}")
         } finally {
-            parser.close()
+            runCatching { parser.close() }
         }
         if (depth < 4) {
             referencedDrawables.distinctBy { it.first }.forEach { (childId, childLabel) ->
@@ -255,16 +255,28 @@ internal fun inspectAdaptiveIcon(source: AdaptiveIconDrawable, resources: Resour
     report.appendLine("Layer bleed per side: ${format(platformInsetFraction * 100)}% of parent bounds")
     report.appendLine("Monochrome layer available: ${sourceMonochrome != null}")
     report.appendLine()
+
+    if (sourceBackground == null || sourceForeground == null) {
+        report.appendLine("[ADAPTIVE LAYERS]")
+        report.appendLine("Background layer available: ${sourceBackground != null}")
+        report.appendLine("Foreground layer available: ${sourceForeground != null}")
+        report.appendLine("Layer diagnostics skipped because an adaptive layer is missing.")
+        return AdaptiveLayerResult(emptyList(), report.toString())
+    }
+
     report.append(describeDrawable(sourceBackground, "SOURCE BACKGROUND DRAWABLE"))
     report.append(describeDrawable(sourceForeground, "SOURCE FOREGROUND DRAWABLE"))
     if (sourceMonochrome != null) report.append(describeDrawable(sourceMonochrome, "SOURCE MONOCHROME DRAWABLE"))
     else report.appendLine("[SOURCE MONOCHROME DRAWABLE]\nUnavailable or API level below 33")
 
     val parentCopy = drawableCopy(source, resources)
-    val working = parentCopy.drawable as? AdaptiveIconDrawable ?: source
+    val working = (parentCopy.drawable as? AdaptiveIconDrawable)
+        ?.takeIf { it.background != null && it.foreground != null } ?: source
+    val workingBackground = working.background ?: sourceBackground
+    val workingForeground = working.foreground ?: sourceForeground
     val parentBoundsBefore = Rect(working.bounds)
-    val originalBackgroundBounds = Rect(working.background.bounds)
-    val originalForegroundBounds = Rect(working.foreground.bounds)
+    val originalBackgroundBounds = Rect(workingBackground.bounds)
+    val originalForegroundBounds = Rect(workingForeground.bounds)
     val width = source.intrinsicWidth.takeIf { it > 0 } ?: 192
     val height = source.intrinsicHeight.takeIf { it > 0 } ?: 192
     val scale = min(1f, 768f / max(width, height))
@@ -280,14 +292,14 @@ internal fun inspectAdaptiveIcon(source: AdaptiveIconDrawable, resources: Resour
     try {
         working.setBounds(viewport)
         working.draw(Canvas(parentBitmap))
-        actualBackgroundBounds = Rect(working.background.bounds)
-        actualForegroundBounds = Rect(working.foreground.bounds)
+        actualBackgroundBounds = Rect(workingBackground.bounds)
+        actualForegroundBounds = Rect(workingForeground.bounds)
         maskPath = Path(working.iconMask)
         working.getHotspotBounds(hotspotBounds)
     } finally {
         working.setBounds(parentBoundsBefore)
-        working.background.setBounds(originalBackgroundBounds)
-        working.foreground.setBounds(originalForegroundBounds)
+        workingBackground.setBounds(originalBackgroundBounds)
+        workingForeground.setBounds(originalForegroundBounds)
     }
 
     report.appendLine("[ADAPTIVE DRAW OPERATION]")
