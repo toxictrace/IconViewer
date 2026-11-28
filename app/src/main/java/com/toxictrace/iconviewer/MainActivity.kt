@@ -1,6 +1,7 @@
 package com.toxictrace.iconviewer
 
 import android.content.ClipData
+import android.content.ComponentName
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.*
@@ -32,9 +33,9 @@ import kotlinx.coroutines.withContext
 import kotlin.math.max
 import kotlin.math.min
 
-data class AppRow(val label: String, val packageName: String, val info: ApplicationInfo)
+data class AppRow(val label: String, val packageName: String, val info: ApplicationInfo, val className: String)
 data class Preview(val title: String, val note: String, val bitmap: Bitmap)
-data class Inspection(val shapes: List<Preview>, val legacy: List<Preview>, val glass: List<Preview>, val adaptive: List<Preview>, val report: String)
+data class Inspection(val shapes: List<Preview>, val legacy: List<Preview>, val glass: List<Preview>, val adaptive: List<Preview>, val packPreview: Preview?, val packStatus: String?, val report: String)
 
 private val iconShapes = IconShape.entries
 private val legacyModes = ReshapeLegacy.entries
@@ -71,6 +72,8 @@ class MainActivity : ComponentActivity() {
 private fun IconViewer() {
     val context = LocalContext.current
     var apps by remember { mutableStateOf<List<AppRow>>(emptyList()) }
+    var packs by remember { mutableStateOf<List<InstalledIconPack>>(emptyList()) }
+    var selectedPack by remember { mutableStateOf<InstalledIconPack?>(null) }
     var selected by remember { mutableStateOf<AppRow?>(null) }
     var search by remember { mutableStateOf("") }
     var shape by remember { mutableStateOf(IconShape.SYSTEM) }
@@ -83,8 +86,12 @@ private fun IconViewer() {
     var inspectionError by remember { mutableStateOf<String?>(null) }
     val custom = remember(radii, cuts) { CustomShapeSpec(radii, cuts).sanitized() }
 
-    LaunchedEffect(Unit) { apps = withContext(Dispatchers.IO) { loadApps(context) } }
-    LaunchedEffect(selected?.packageName, shape, reshape, glass, shadow, custom) {
+    LaunchedEffect(Unit) {
+        val loaded = withContext(Dispatchers.IO) { loadApps(context) to IconPackRepository(context).availablePacks() }
+        apps = loaded.first
+        packs = loaded.second
+    }
+    LaunchedEffect(selected?.packageName, selectedPack?.packageName, shape, reshape, glass, shadow, custom) {
         val app = selected
         if (app == null) {
             inspection = null
@@ -93,7 +100,7 @@ private fun IconViewer() {
             inspection = null
             inspectionError = null
             val result = withContext(Dispatchers.Default) {
-                runCatching { inspect(context, app, shape, reshape, glass, shadow, custom) }
+                runCatching { inspect(context, app, shape, reshape, glass, shadow, custom, selectedPack?.packageName) }
             }
             result.onSuccess { inspection = it }
                 .onFailure { error ->
@@ -118,6 +125,14 @@ private fun IconViewer() {
     }) { padding ->
         if (selected == null) {
             Column(Modifier.fillMaxSize().padding(padding)) {
+                if (packs.isNotEmpty()) {
+                    val packOptions = listOf("Не выбран") + packs.map { "${it.label} (${it.packageName})" }
+                    ChoiceMenu("Иконпак", selectedPack?.let { "${it.label} (${it.packageName})" } ?: "Не выбран", packOptions) { choice ->
+                        selectedPack = packs.firstOrNull { "${it.label} (${it.packageName})" == choice }
+                    }
+                } else {
+                    Text("Установленные иконпаки не найдены", Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                }
                 OutlinedTextField(
                     value = search, onValueChange = { search = it },
                     modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -172,6 +187,8 @@ private fun IconViewer() {
                         Text("Копировать Stack Trace")
                     }
                 } else {
+                    inspection!!.packPreview?.let { PreviewGrid("Результат выбранного иконпака", listOf(it)) }
+                    inspection!!.packStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     PreviewGrid("Все формы иконок", inspection!!.shapes)
                     PreviewGrid("Legacy: сравнение режимов", inspection!!.legacy)
                     PreviewGrid("Стекло: сравнение режимов", inspection!!.glass)
@@ -232,14 +249,17 @@ private fun loadApps(context: Context): List<AppRow> {
     return installed.asSequence()
         .filter { it.packageName != context.packageName }
         .filter { pm.getLaunchIntentForPackage(it.packageName) != null }
-        .map { AppRow(pm.getApplicationLabel(it).toString(), it.packageName, it) }
+        .map { info ->
+            val launch = pm.getLaunchIntentForPackage(info.packageName)
+            AppRow(pm.getApplicationLabel(info).toString(), info.packageName, info, launch?.component?.className.orEmpty())
+        }
         .sortedBy { it.label.lowercase() }.toList()
 }
 
 private fun inspect(
     context: Context, app: AppRow, selectedShape: IconShape,
     selectedLegacy: ReshapeLegacy, selectedGlass: IconGlass,
-    shadow: Boolean, custom: CustomShapeSpec
+    shadow: Boolean, custom: CustomShapeSpec, packPackage: String?
 ): Inspection {
     val pm = context.packageManager
     fun render(shape: IconShape, legacy: ReshapeLegacy, glass: IconGlass): Bitmap {
@@ -254,6 +274,32 @@ private fun inspect(
     val shapes = iconShapes.map { Preview(it.name, "Форма маски", render(it, selectedLegacy, selectedGlass)) }
     val legacy = legacyModes.map { Preview(it.name, "Форма: ${selectedShape.name}", render(selectedShape, it, IconGlass.OFF)) }
     val glass = glassModes.map { Preview(it.name, "Legacy: ${selectedLegacy.name}", render(selectedShape, selectedLegacy, it)) }
+
+    val packRepository = packPackage?.let { packageName ->
+        IconPackRepository(context).also { it.load(packageName) }
+    }
+    val packComponent = "${app.packageName}/${app.className}"
+    val packIcon = packRepository?.themedIcon(app.packageName, app.className)
+    val packDecoration = packRepository?.decoration(packComponent)
+    val packEngine = IconRenderer(context).apply {
+        reshapeLegacy = selectedLegacy
+        this.glass = selectedGlass
+        this.shadow = shadow
+    }
+    val packOutput = when {
+        packIcon != null -> packEngine.renderPackArt(packIcon, selectedShape, custom)
+        packDecoration != null -> packEngine.render(pm.getApplicationIcon(app.info), packDecoration, selectedShape, custom, selectedGlass)
+        else -> null
+    }
+    val packPreview = packOutput?.let {
+        Preview("${packPackage ?: "Иконпак"}", if (packIcon != null) "Иконка найдена в appfilter.xml" else "Применены iconback / iconmask / iconupon", IconRenderer.bitmapOf(it) ?: drawableBitmap(it))
+    }
+    val packStatus = when {
+        packPackage == null -> null
+        packRepository == null -> "Не удалось открыть выбранный иконпак."
+        packPreview == null -> "Для приложения нет записи в appfilter.xml. Декоративные слои также отсутствуют."
+        else -> null
+    }
 
     val sourceDrawable = pm.getApplicationIcon(app.info)
     val oldBounds = Rect(sourceDrawable.bounds)
@@ -287,6 +333,8 @@ private fun inspect(
         appendLine("Transparent pixels: ${source.width * source.height - visible}")
         appendLine("Solid-tile ink silhouette detected: ${silhouette != null}")
         appendLine("Display density: ${density.density} (${density.densityDpi} dpi)")
+        appendLine("Selected icon pack: ${packPackage ?: "not selected"}")
+        appendLine("Icon pack result: ${packPreview?.note ?: packStatus ?: "not selected"}")
         appendLine("Selected shape: ${selectedShape.name}")
         appendLine("Custom radii TL/TR/BR/BL: ${custom.radii.joinToString()}")
         appendLine("Custom cuts TL/TR/BR/BL: ${custom.cuts.joinToString()}")
@@ -332,7 +380,7 @@ private fun inspect(
             appendLine("Adaptive layer diagnostics: not applicable")
         }
     }
-    return Inspection(shapes, legacy, glass, adaptiveDiagnostics?.previews ?: emptyList(), report)
+    return Inspection(shapes, legacy, glass, adaptiveDiagnostics?.previews ?: emptyList(), packPreview, packStatus, report)
 }
 
 private fun drawableBitmap(drawable: Drawable): Bitmap {
