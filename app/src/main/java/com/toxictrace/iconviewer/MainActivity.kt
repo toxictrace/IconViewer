@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.*
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.content.pm.ApplicationInfo
@@ -18,7 +19,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.toxictrace.iconviewer.render.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.max
@@ -33,33 +34,34 @@ import kotlin.math.min
 
 data class AppRow(val label: String, val packageName: String, val info: ApplicationInfo)
 data class Preview(val title: String, val note: String, val bitmap: Bitmap)
-data class Inspection(val previews: List<Preview>, val report: String)
+data class Inspection(val shapes: List<Preview>, val legacy: List<Preview>, val glass: List<Preview>, val report: String)
+
+private val iconShapes = IconShape.entries
+private val legacyModes = ReshapeLegacy.entries
+private val glassModes = IconGlass.entries
+private val cornerNames = listOf("Верхний левый", "Верхний правый", "Нижний правый", "Нижний левый")
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(
-                colorScheme = darkColorScheme(
-                    primary = androidx.compose.ui.graphics.Color(0xFFB7C7FF),
-                    onPrimary = androidx.compose.ui.graphics.Color(0xFF172B55),
-                    primaryContainer = androidx.compose.ui.graphics.Color(0xFF293F70),
-                    onPrimaryContainer = androidx.compose.ui.graphics.Color(0xFFDCE2FF),
-                    secondary = androidx.compose.ui.graphics.Color(0xFFBFC6DC),
-                    onSecondary = androidx.compose.ui.graphics.Color(0xFF293041),
-                    secondaryContainer = androidx.compose.ui.graphics.Color(0xFF3F475D),
-                    onSecondaryContainer = androidx.compose.ui.graphics.Color(0xFFDCE2F9),
-                    background = androidx.compose.ui.graphics.Color(0xFF101116),
-                    onBackground = androidx.compose.ui.graphics.Color(0xFFE3E2E9),
-                    surface = androidx.compose.ui.graphics.Color(0xFF17191F),
-                    onSurface = androidx.compose.ui.graphics.Color(0xFFE3E2E9),
-                    surfaceVariant = androidx.compose.ui.graphics.Color(0xFF292C34),
-                    onSurfaceVariant = androidx.compose.ui.graphics.Color(0xFFC4C6D0),
-                    outline = androidx.compose.ui.graphics.Color(0xFF8E909A)
-                )
-            ) {
-                IconViewer()
-            }
+            MaterialTheme(colorScheme = darkColorScheme(
+                primary = androidx.compose.ui.graphics.Color(0xFFB7C7FF),
+                onPrimary = androidx.compose.ui.graphics.Color(0xFF172B55),
+                primaryContainer = androidx.compose.ui.graphics.Color(0xFF293F70),
+                onPrimaryContainer = androidx.compose.ui.graphics.Color(0xFFDCE2FF),
+                secondary = androidx.compose.ui.graphics.Color(0xFFBFC6DC),
+                onSecondary = androidx.compose.ui.graphics.Color(0xFF293041),
+                secondaryContainer = androidx.compose.ui.graphics.Color(0xFF3F475D),
+                onSecondaryContainer = androidx.compose.ui.graphics.Color(0xFFDCE2F9),
+                background = androidx.compose.ui.graphics.Color(0xFF101116),
+                onBackground = androidx.compose.ui.graphics.Color(0xFFE3E2E9),
+                surface = androidx.compose.ui.graphics.Color(0xFF17191F),
+                onSurface = androidx.compose.ui.graphics.Color(0xFFE3E2E9),
+                surfaceVariant = androidx.compose.ui.graphics.Color(0xFF292C34),
+                onSurfaceVariant = androidx.compose.ui.graphics.Color(0xFFC4C6D0),
+                outline = androidx.compose.ui.graphics.Color(0xFF8E909A)
+            )) { IconViewer() }
         }
     }
 }
@@ -71,21 +73,41 @@ private fun IconViewer() {
     var apps by remember { mutableStateOf<List<AppRow>>(emptyList()) }
     var selected by remember { mutableStateOf<AppRow?>(null) }
     var search by remember { mutableStateOf("") }
-    var inset by remember { mutableFloatStateOf(2f) }
-    LaunchedEffect(Unit) {
-        apps = withContext(Dispatchers.IO) { loadApps(context) }
+    var shape by remember { mutableStateOf(IconShape.SYSTEM) }
+    var reshape by remember { mutableStateOf(ReshapeLegacy.AUTO) }
+    var glass by remember { mutableStateOf(IconGlass.OFF) }
+    var shadow by remember { mutableStateOf(false) }
+    var radii by remember { mutableStateOf(List(4) { 25 }) }
+    var cuts by remember { mutableStateOf(List(4) { CornerCut.ROUND.name }) }
+    var inspection by remember { mutableStateOf<Inspection?>(null) }
+    var inspectionError by remember { mutableStateOf<String?>(null) }
+    val custom = remember(radii, cuts) { CustomShapeSpec(radii, cuts).sanitized() }
+
+    LaunchedEffect(Unit) { apps = withContext(Dispatchers.IO) { loadApps(context) } }
+    LaunchedEffect(selected?.packageName, shape, reshape, glass, shadow, custom) {
+        val app = selected
+        if (app == null) {
+            inspection = null
+            inspectionError = null
+        } else {
+            inspection = null
+            inspectionError = null
+            val result = withContext(Dispatchers.Default) {
+                runCatching { inspect(context, app, shape, reshape, glass, shadow, custom) }
+            }
+            result.onSuccess { inspection = it }
+                .onFailure { inspectionError = it.message ?: it.javaClass.simpleName }
+        }
     }
-    val inspection = remember(selected?.packageName, inset) {
-        selected?.let { runCatching { inspect(context, it, inset.toInt()) }.getOrNull() }
-    }
+
     Scaffold(topBar = {
         TopAppBar(
             title = { Text("IconViewer") },
-            navigationIcon = { if (selected != null) TextButton(onClick = { selected = null }) { Text("Назад") } },
+            navigationIcon = {
+                if (selected != null) TextButton(onClick = { selected = null }) { Text("Назад") }
+            },
             actions = {
-                inspection?.let {
-                    TextButton(onClick = { copyText(context, it.report) }) { Text("Копировать") }
-                }
+                inspection?.let { TextButton(onClick = { copyText(context, it.report) }) { Text("Копировать отчёт") } }
             }
         )
     }) { padding ->
@@ -96,7 +118,7 @@ private fun IconViewer() {
                     modifier = Modifier.fillMaxWidth().padding(12.dp),
                     label = { Text("Поиск приложения") }, singleLine = true
                 )
-                Text("Приложений: " + apps.size, Modifier.padding(horizontal = 16.dp))
+                Text("Приложений: ${apps.size}", Modifier.padding(horizontal = 16.dp))
                 LazyColumn {
                     items(apps.filter {
                         search.isBlank() || it.label.contains(search, true) || it.packageName.contains(search, true)
@@ -109,37 +131,45 @@ private fun IconViewer() {
                 }
             }
         } else {
-            Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp)) {
+            Column(
+                Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Text(selected!!.label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(selected!!.packageName, style = MaterialTheme.typography.bodySmall)
-                Spacer(Modifier.height(12.dp))
-                Text("Обрезка: " + inset.toInt() + " px с каждой стороны")
-                Slider(value = inset, onValueChange = { inset = it }, valueRange = 0f..12f, steps = 11)
-                if (inspection == null) {
-                    Text("Не удалось получить иконку.")
-                } else {
-                    Text("Варианты обработки", style = MaterialTheme.typography.titleMedium)
-                    inspection.previews.chunked(2).forEach { pair ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            pair.forEach { item ->
-                                Card(Modifier.weight(1f)) {
-                                    Column(Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Image(item.bitmap.asImageBitmap(), item.title, Modifier.size(124.dp))
-                                        Text(item.title, fontWeight = FontWeight.SemiBold)
-                                        Text(item.note, style = MaterialTheme.typography.bodySmall)
-                                    }
-                                }
-                            }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                Text("Параметры рендеринга", style = MaterialTheme.typography.titleMedium)
+                ChoiceMenu("Форма", shape.name, iconShapes.map { it.name }) { shape = IconShape.valueOf(it) }
+                ChoiceMenu("Legacy", reshape.name, legacyModes.map { it.name }) { reshape = ReshapeLegacy.valueOf(it) }
+                ChoiceMenu("Стекло", glass.name, glassModes.map { it.name }) { glass = IconGlass.valueOf(it) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Тень", Modifier.weight(1f))
+                    Switch(checked = shadow, onCheckedChange = { shadow = it })
+                }
+                if (shape == IconShape.CUSTOM) {
+                    Text("Пользовательская форма", style = MaterialTheme.typography.titleMedium)
+                    radii.forEachIndexed { index, radius ->
+                        Text("${cornerNames[index]}: $radius%")
+                        Slider(value = radius.toFloat(), onValueChange = { v ->
+                            radii = radii.toMutableList().also { it[index] = v.toInt() }
+                        }, valueRange = 0f..100f, steps = 19)
+                        ChoiceMenu("Тип угла ${cornerNames[index]}", cuts[index], CornerCut.entries.map { it.name }) { cut ->
+                            cuts = cuts.toMutableList().also { it[index] = cut }
                         }
-                        Spacer(Modifier.height(10.dp))
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Техническая информация", style = MaterialTheme.typography.titleMedium)
-                        Button(onClick = { copyText(context, inspection.report) }) { Text("Копировать") }
-                    }
+                }
+                if (inspection == null) {
+                    Text(inspectionError ?: "Подготовка диагностических изображений…")
+                    CircularProgressIndicator()
+                } else {
+                    PreviewGrid("Все формы иконок", inspection!!.shapes)
+                    PreviewGrid("Legacy: сравнение режимов", inspection!!.legacy)
+                    PreviewGrid("Стекло: сравнение режимов", inspection!!.glass)
+                    Text("Технический отчёт", style = MaterialTheme.typography.titleMedium)
                     Card(Modifier.fillMaxWidth()) {
-                        Text(inspection.report, Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
+                        Text(inspection!!.report, Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
+                    }
+                    Button(onClick = { copyText(context, inspection!!.report) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Копировать полный отчёт")
                     }
                 }
             }
@@ -147,11 +177,43 @@ private fun IconViewer() {
     }
 }
 
+@Composable
+private fun ChoiceMenu(label: String, selected: String, options: List<String>, onSelected: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { expanded = true }) { Text("$label: $selected") }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { option ->
+                DropdownMenuItem(text = { Text(option) }, onClick = { onSelected(option); expanded = false })
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewGrid(title: String, previews: List<Preview>) {
+    Text(title, style = MaterialTheme.typography.titleMedium)
+    previews.chunked(2).forEach { pair ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            pair.forEach { item ->
+                Card(Modifier.weight(1f)) {
+                    Column(Modifier.fillMaxWidth().padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Image(item.bitmap.asImageBitmap(), item.title, Modifier.size(112.dp))
+                        Text(item.title, fontWeight = FontWeight.SemiBold)
+                        Text(item.note, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            if (pair.size == 1) Spacer(Modifier.weight(1f))
+        }
+    }
+}
+
 private fun loadApps(context: Context): List<AppRow> {
     val pm = context.packageManager
-    val installed = if (android.os.Build.VERSION.SDK_INT >= 33) {
+    val installed = if (android.os.Build.VERSION.SDK_INT >= 33)
         pm.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0))
-    } else {
+    else {
         @Suppress("DEPRECATION")
         pm.getInstalledApplications(0)
     }
@@ -159,52 +221,68 @@ private fun loadApps(context: Context): List<AppRow> {
         .filter { it.packageName != context.packageName }
         .filter { pm.getLaunchIntentForPackage(it.packageName) != null }
         .map { AppRow(pm.getApplicationLabel(it).toString(), it.packageName, it) }
-        .sortedBy { it.label.lowercase() }
-        .toList()
+        .sortedBy { it.label.lowercase() }.toList()
 }
 
-private fun inspect(context: Context, app: AppRow, requestedInset: Int): Inspection {
-    val drawable = context.packageManager.getApplicationIcon(app.info)
-    val oldBounds = Rect(drawable.bounds)
-    val source = drawableBitmap(drawable)
-    val inset = requestedInset.coerceAtMost((min(source.width, source.height) - 1).coerceAtLeast(0) / 2)
-    val cropped = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
-    Canvas(cropped).drawBitmap(source, Rect(inset, inset, source.width - inset, source.height - inset),
-        Rect(0, 0, cropped.width, cropped.height), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
-    val side = max(source.width, source.height)
-    val fit = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
-    Canvas(fit).drawBitmap(source, (side - source.width) / 2f, (side - source.height) / 2f, null)
-    val squareSide = min(source.width, source.height)
-    val fill = Bitmap.createBitmap(source, (source.width - squareSide) / 2, (source.height - squareSide) / 2, squareSide, squareSide)
-    val circle = mask(fill, true)
-    val rounded = mask(fill, false)
-    val alphaBounds = alphaBounds(source)
-    val visible = countVisible(source)
-    val metrics = context.resources.displayMetrics
-    val report = buildString {
-        appendLine("IconViewer diagnostic report")
-        appendLine("Application: " + app.label)
-        appendLine("Package: " + app.packageName)
-        appendLine("Drawable class: " + drawable.javaClass.name)
-        appendLine("Intrinsic size: " + drawable.intrinsicWidth + "x" + drawable.intrinsicHeight)
-        appendLine("Original bounds: " + oldBounds.flattenToString())
-        appendLine("Bitmap size: " + source.width + "x" + source.height)
-        appendLine("Bitmap config: " + source.config)
-        appendLine("Bitmap density: " + source.density)
-        appendLine("Has alpha: " + source.hasAlpha())
-        appendLine("Visible pixels: " + visible + " / " + source.width * source.height)
-        appendLine("Alpha bounds: " + (alphaBounds?.flattenToString() ?: "empty"))
-        appendLine("Display density: " + metrics.density + " (" + metrics.densityDpi + " dpi)")
-        appendLine("Crop inset: " + inset + " px per edge")
+private fun inspect(
+    context: Context, app: AppRow, selectedShape: IconShape,
+    selectedLegacy: ReshapeLegacy, selectedGlass: IconGlass,
+    shadow: Boolean, custom: CustomShapeSpec
+): Inspection {
+    val pm = context.packageManager
+    fun render(shape: IconShape, legacy: ReshapeLegacy, glass: IconGlass): Bitmap {
+        val engine = IconRenderer(context).apply {
+            reshapeLegacy = legacy
+            this.glass = glass
+            this.shadow = shadow
+        }
+        val output = engine.renderOwnIcon(pm.getApplicationIcon(app.info), shape, custom, glass)
+        return IconRenderer.bitmapOf(output) ?: drawableBitmap(output)
     }
-    return Inspection(listOf(
-        Preview("Исходная", "Исходный Drawable", source),
-        Preview("Обрезка", "Отступ " + inset + " px", cropped),
-        Preview("Вписывание", "Пропорции сохранены", fit),
-        Preview("Заполнение", "Центральная обрезка", fill),
-        Preview("Круг", "Круглая маска", circle),
-        Preview("Скруглённый квадрат", "Скругление 22%", rounded)
-    ), report)
+    val shapes = iconShapes.map { Preview(it.name, "Форма маски", render(it, selectedLegacy, selectedGlass)) }
+    val legacy = legacyModes.map { Preview(it.name, "Форма: ${selectedShape.name}", render(selectedShape, it, IconGlass.OFF)) }
+    val glass = glassModes.map { Preview(it.name, "Legacy: ${selectedLegacy.name}", render(selectedShape, selectedLegacy, it)) }
+
+    val sourceDrawable = pm.getApplicationIcon(app.info)
+    val oldBounds = Rect(sourceDrawable.bounds)
+    val source = drawableBitmap(sourceDrawable)
+    val pixels = IntArray(source.width * source.height)
+    source.getPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
+    val visible = pixels.count { Color.alpha(it) > 0 }
+    val bounds = alphaBounds(source)
+    val density = context.resources.displayMetrics
+    val adaptive = sourceDrawable as? AdaptiveIconDrawable
+    val classifier = IconRenderer(context).inspectLegacyKind(pm.getApplicationIcon(app.info))
+    val silhouette = SilhouetteMask.of(pixels, source.width, source.height)
+    val report = buildString {
+        appendLine("IconViewer / Supernova renderer diagnostic report")
+        appendLine("Application: ${app.label}")
+        appendLine("Package: ${app.packageName}")
+        appendLine("Drawable class: ${sourceDrawable.javaClass.name}")
+        appendLine("Drawable intrinsic size: ${sourceDrawable.intrinsicWidth}x${sourceDrawable.intrinsicHeight}")
+        appendLine("Original drawable bounds: ${oldBounds.flattenToString()}")
+        appendLine("Adaptive icon: ${adaptive != null}")
+        appendLine("Adaptive background: ${adaptive?.background?.javaClass?.name ?: "n/a"}")
+        appendLine("Adaptive foreground: ${adaptive?.foreground?.javaClass?.name ?: "n/a"}")
+        appendLine("Renderer classification: $classifier")
+        appendLine("Bitmap size: ${source.width}x${source.height}")
+        appendLine("Bitmap config: ${source.config}")
+        appendLine("Bitmap density: ${source.density}")
+        appendLine("Has alpha: ${source.hasAlpha()}")
+        appendLine("Visible pixels: $visible / ${source.width * source.height}")
+        appendLine("Alpha bounds: ${bounds?.flattenToString() ?: "empty"}")
+        appendLine("Transparent pixels: ${source.width * source.height - visible}")
+        appendLine("Solid-tile ink silhouette detected: ${silhouette != null}")
+        appendLine("Display density: ${density.density} (${density.densityDpi} dpi)")
+        appendLine("Selected shape: ${selectedShape.name}")
+        appendLine("Custom radii TL/TR/BR/BL: ${custom.radii.joinToString()}")
+        appendLine("Custom cuts TL/TR/BR/BL: ${custom.cuts.joinToString()}")
+        appendLine("Legacy mode: ${selectedLegacy.name}")
+        appendLine("Glass mode: ${selectedGlass.name}")
+        appendLine("Shadow: $shadow")
+        appendLine("Renderer output size: ${IconRenderer(context).iconSizePx}px")
+    }
+    return Inspection(shapes, legacy, glass, report)
 }
 
 private fun drawableBitmap(drawable: Drawable): Bitmap {
@@ -219,28 +297,8 @@ private fun drawableBitmap(drawable: Drawable): Bitmap {
     }
 }
 
-private fun mask(source: Bitmap, circle: Boolean): Bitmap {
-    val output = source.copy(Bitmap.Config.ARGB_8888, true)
-    val path = Path()
-    if (circle) path.addCircle(source.width / 2f, source.height / 2f,
-        min(source.width, source.height) / 2f, Path.Direction.CW)
-    else {
-        val radius = min(source.width, source.height) * 0.22f
-        path.addRoundRect(RectF(0f, 0f, source.width.toFloat(), source.height.toFloat()),
-            radius, radius, Path.Direction.CW)
-    }
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
-    }
-    Canvas(output).drawPath(path, paint)
-    return output
-}
-
 private fun alphaBounds(bitmap: Bitmap): Rect? {
-    var left = bitmap.width
-    var top = bitmap.height
-    var right = -1
-    var bottom = -1
+    var left = bitmap.width; var top = bitmap.height; var right = -1; var bottom = -1
     val row = IntArray(bitmap.width)
     for (y in 0 until bitmap.height) {
         bitmap.getPixels(row, 0, bitmap.width, 0, y, bitmap.width, 1)
@@ -249,16 +307,6 @@ private fun alphaBounds(bitmap: Bitmap): Rect? {
         }
     }
     return if (right < left || bottom < top) null else Rect(left, top, right + 1, bottom + 1)
-}
-
-private fun countVisible(bitmap: Bitmap): Int {
-    var count = 0
-    val row = IntArray(bitmap.width)
-    for (y in 0 until bitmap.height) {
-        bitmap.getPixels(row, 0, bitmap.width, 0, y, bitmap.width, 1)
-        count += row.count { Color.alpha(it) > 0 }
-    }
-    return count
 }
 
 private fun copyText(context: Context, value: String) {
