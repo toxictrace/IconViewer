@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,7 +38,29 @@ data class Inspection(val previews: List<Preview>, val report: String)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme { IconViewer() } }
+        setContent {
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    primary = androidx.compose.ui.graphics.Color(0xFFB7C7FF),
+                    onPrimary = androidx.compose.ui.graphics.Color(0xFF172B55),
+                    primaryContainer = androidx.compose.ui.graphics.Color(0xFF293F70),
+                    onPrimaryContainer = androidx.compose.ui.graphics.Color(0xFFDCE2FF),
+                    secondary = androidx.compose.ui.graphics.Color(0xFFBFC6DC),
+                    onSecondary = androidx.compose.ui.graphics.Color(0xFF293041),
+                    secondaryContainer = androidx.compose.ui.graphics.Color(0xFF3F475D),
+                    onSecondaryContainer = androidx.compose.ui.graphics.Color(0xFFDCE2F9),
+                    background = androidx.compose.ui.graphics.Color(0xFF101116),
+                    onBackground = androidx.compose.ui.graphics.Color(0xFFE3E2E9),
+                    surface = androidx.compose.ui.graphics.Color(0xFF17191F),
+                    onSurface = androidx.compose.ui.graphics.Color(0xFFE3E2E9),
+                    surfaceVariant = androidx.compose.ui.graphics.Color(0xFF292C34),
+                    onSurfaceVariant = androidx.compose.ui.graphics.Color(0xFFC4C6D0),
+                    outline = androidx.compose.ui.graphics.Color(0xFF8E909A)
+                )
+            ) {
+                IconViewer()
+            }
+        }
     }
 }
 
