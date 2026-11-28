@@ -35,7 +35,7 @@ import kotlin.math.min
 
 data class AppRow(val label: String, val packageName: String, val info: ApplicationInfo, val className: String)
 data class Preview(val title: String, val note: String, val bitmap: Bitmap)
-data class Inspection(val shapes: List<Preview>, val legacy: List<Preview>, val glass: List<Preview>, val adaptive: List<Preview>, val packPreview: Preview?, val packStatus: String?, val report: String)
+data class Inspection(val shapes: List<Preview>, val legacy: List<Preview>, val glass: List<Preview>, val adaptive: List<Preview>, val packPreviews: List<Preview>, val packStatus: String?, val report: String)
 
 private val iconShapes = IconShape.entries
 private val legacyModes = ReshapeLegacy.entries
@@ -187,7 +187,7 @@ private fun IconViewer() {
                         Text("Копировать Stack Trace")
                     }
                 } else {
-                    inspection!!.packPreview?.let { PreviewGrid("Результат выбранного иконпака", listOf(it)) }
+                    if (inspection!!.packPreviews.isNotEmpty()) PreviewGrid("Иконпак: все формы", inspection!!.packPreviews)
                     inspection!!.packStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     PreviewGrid("Все формы иконок", inspection!!.shapes)
                     PreviewGrid("Legacy: сравнение режимов", inspection!!.legacy)
@@ -279,25 +279,42 @@ private fun inspect(
         IconPackRepository(context).also { it.load(packageName) }
     }
     val packComponent = "${app.packageName}/${app.className}"
-    val packIcon = packRepository?.themedIcon(app.packageName, app.className)
-    val packDecoration = packRepository?.decoration(packComponent)
-    val packEngine = IconRenderer(context).apply {
-        reshapeLegacy = selectedLegacy
-        this.glass = selectedGlass
-        this.shadow = shadow
-    }
-    val packOutput = when {
-        packIcon != null -> packEngine.renderPackArt(packIcon, selectedShape, custom)
-        packDecoration != null -> packEngine.render(pm.getApplicationIcon(app.info), packDecoration, selectedShape, custom, selectedGlass)
-        else -> null
-    }
-    val packPreview = packOutput?.let {
-        Preview("${packPackage ?: "Иконпак"}", if (packIcon != null) "Иконка найдена в appfilter.xml" else "Применены iconback / iconmask / iconupon", IconRenderer.bitmapOf(it) ?: drawableBitmap(it))
+    val packPreviews = if (packRepository != null) {
+        iconShapes.mapNotNull { form ->
+            val packIcon = packRepository.themedIcon(app.packageName, app.className)
+            val packDecoration = packRepository.decoration(packComponent)
+            val engine = IconRenderer(context).apply {
+                reshapeLegacy = selectedLegacy
+                this.glass = selectedGlass
+                this.shadow = shadow
+            }
+            val output = when {
+                packIcon != null -> engine.renderOwnIcon(packIcon, form, custom, selectedGlass)
+                packDecoration != null -> engine.render(
+                    pm.getApplicationIcon(app.info),
+                    packDecoration,
+                    form,
+                    custom,
+                    selectedGlass
+                )
+                else -> null
+            }
+            output?.let {
+                val note = if (packIcon != null) {
+                    "Иконка из appfilter.xml"
+                } else {
+                    "iconback / iconmask / iconupon"
+                }
+                Preview(form.name, note, IconRenderer.bitmapOf(it) ?: drawableBitmap(it))
+            }
+        }
+    } else {
+        emptyList()
     }
     val packStatus = when {
         packPackage == null -> null
         packRepository == null -> "Не удалось открыть выбранный иконпак."
-        packPreview == null -> "Для приложения нет записи в appfilter.xml. Декоративные слои также отсутствуют."
+        packPreviews.isEmpty() -> "Для приложения не найдена иконка и отсутствуют применимые декоративные слои."
         else -> null
     }
 
@@ -334,7 +351,7 @@ private fun inspect(
         appendLine("Solid-tile ink silhouette detected: ${silhouette != null}")
         appendLine("Display density: ${density.density} (${density.densityDpi} dpi)")
         appendLine("Selected icon pack: ${packPackage ?: "not selected"}")
-        appendLine("Icon pack result: ${packPreview?.note ?: packStatus ?: "not selected"}")
+        appendLine("Icon pack rendered forms: ${if (packPreviews.isEmpty()) packStatus ?: "not selected" else packPreviews.joinToString { it.title }}")
         appendLine("Selected shape: ${selectedShape.name}")
         appendLine("Custom radii TL/TR/BR/BL: ${custom.radii.joinToString()}")
         appendLine("Custom cuts TL/TR/BR/BL: ${custom.cuts.joinToString()}")
@@ -362,6 +379,14 @@ private fun inspect(
         append(previewDiagnostics("SHAPE RENDER OUTPUTS", shapes))
         append(previewDiagnostics("LEGACY MODE RENDER OUTPUTS", legacy))
         append(previewDiagnostics("GLASS MODE RENDER OUTPUTS", glass))
+        if (packPreviews.isNotEmpty()) {
+            appendLine()
+            append(previewDiagnostics("ICON PACK RENDER OUTPUTS FOR ALL SHAPES", packPreviews))
+        }
+        if (packStatus != null) {
+            appendLine()
+            appendLine("[ICON PACK STATUS] $packStatus")
+        }
         if (adaptiveDiagnostics != null) {
             appendLine()
             append(adaptiveDiagnostics.report)
@@ -380,7 +405,7 @@ private fun inspect(
             appendLine("Adaptive layer diagnostics: not applicable")
         }
     }
-    return Inspection(shapes, legacy, glass, adaptiveDiagnostics?.previews ?: emptyList(), packPreview, packStatus, report)
+    return Inspection(shapes, legacy, glass, adaptiveDiagnostics?.previews ?: emptyList(), packPreviews, packStatus, report)
 }
 
 private fun drawableBitmap(drawable: Drawable): Bitmap {
