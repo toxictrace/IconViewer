@@ -143,13 +143,14 @@ class IconRenderer(context: Context) {
         val output = createBitmap(size, size)
         val canvas = Canvas(output)
 
-        val back = decoration?.backs?.firstOrNull()
-        if (back == null) {
-            canvas.drawPath(
-                platePath,
-                Paint(Paint.ANTI_ALIAS_FLAG).apply { color = plateColor }
-            )
-        } else {
+        // Keep the established dominant-colour plate algorithm.
+        // The icon-pack background remains a texture over that darker colour.
+        canvas.drawPath(
+            platePath,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = plateColor }
+        )
+
+        decoration?.backs?.firstOrNull()?.let { back ->
             val backBitmap = createBitmap(size, size)
             val previousBounds = Rect(back.bounds)
             try {
@@ -159,8 +160,7 @@ class IconRenderer(context: Context) {
                 back.bounds = previousBounds
             }
 
-            // Enlarge iconback until its opaque pixels cover the selected shape.
-            // The shape then crops the artwork instead of exposing a second-colour plate.
+            // Enlarge iconback to cover the selected shape, then crop it by that shape.
             val coverScale = iconBackCoverScale(backBitmap, platePath, size)
             val drawnSize = size * coverScale
             val offset = (size - drawnSize) / 2f
@@ -170,14 +170,19 @@ class IconRenderer(context: Context) {
                 backBitmap,
                 null,
                 RectF(offset, offset, offset + drawnSize, offset + drawnSize),
-                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { alpha = 72 }
             )
             canvas.restore()
             backBitmap.recycle()
         }
 
         val packScale = decoration?.scale?.takeIf { it > 0f } ?: 1f
-        val circleFraction = minOf(PACK_CIRCLE_CONTENT, packScale).coerceIn(0.3f, PACK_CIRCLE_CONTENT)
+        val shapeCircleFraction = largestInscribedCircleFraction(platePath, size)
+        val circleFraction = minOf(
+            PACK_CIRCLE_CONTENT,
+            packScale.coerceIn(0.05f, 1f),
+            shapeCircleFraction
+        )
         val circleRadius = size * circleFraction / 2f
         val circlePath = Path().apply {
             addCircle(size / 2f, size / 2f, circleRadius, Path.Direction.CW)
@@ -194,14 +199,6 @@ class IconRenderer(context: Context) {
             Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         )
         artworkCanvas.restore()
-
-        decoration?.mask?.let { mask ->
-            val maskBitmap = drawableToBitmap(mask)
-            val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
-            }
-            artworkCanvas.drawBitmap(maskBitmap, null, Rect(0, 0, size, size), maskPaint)
-        }
 
         if (glass != IconGlass.OFF) {
             artworkCanvas.save()
@@ -640,6 +637,42 @@ class IconRenderer(context: Context) {
         shapeBitmap.recycle()
         testBitmap.recycle()
         return 3f
+    }
+
+    // Returns the largest centered circle fully contained by the selected shape.
+    // The circle is scaled to fit; it is never clipped by the shape mask.
+    private fun largestInscribedCircleFraction(shape: Path, size: Int): Float {
+        val maskBitmap = createBitmap(size, size)
+        Canvas(maskBitmap).drawPath(
+            shape,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+        )
+        val maskPixels = IntArray(size * size)
+        maskBitmap.getPixels(maskPixels, 0, size, 0, 0, size, size)
+
+        val center = size / 2f
+        var low = 0f
+        var high = size / 2f
+        repeat(14) {
+            val radius = (low + high) / 2f
+            val radiusSquared = radius * radius
+            var fits = true
+            loop@ for (y in 0 until size) {
+                val dy = y + 0.5f - center
+                for (x in 0 until size) {
+                    val dx = x + 0.5f - center
+                    if (dx * dx + dy * dy <= radiusSquared &&
+                        Color.alpha(maskPixels[y * size + x]) < 250
+                    ) {
+                        fits = false
+                        break@loop
+                    }
+                }
+            }
+            if (fits) low = radius else high = radius
+        }
+        maskBitmap.recycle()
+        return (low * 2f / size).coerceIn(0.05f, 1f)
     }
 
     // Pick the most common opaque non-white colour for a Legacy plate.
