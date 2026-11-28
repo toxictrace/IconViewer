@@ -283,6 +283,20 @@ private fun inspect(
         appendLine("Glass mode: ${selectedGlass.name}")
         appendLine("Shadow: $shadow")
         appendLine("Renderer output size: ${IconRenderer(context).iconSizePx}px")
+        appendLine()
+        append(appAndDeviceDiagnostics(context, app))
+        appendLine()
+        append(describeDrawable(sourceDrawable, "SOURCE APPLICATION DRAWABLE"))
+        appendLine()
+        append(IconRenderer(context).apply {
+            reshapeLegacy = selectedLegacy
+            glass = selectedGlass
+            this.shadow = shadow
+        }.diagnosticConfiguration())
+        appendLine()
+        append(previewDiagnostics("SHAPE RENDER OUTPUTS", shapes))
+        append(previewDiagnostics("LEGACY MODE RENDER OUTPUTS", legacy))
+        append(previewDiagnostics("GLASS MODE RENDER OUTPUTS", glass))
         if (adaptiveDiagnostics != null) {
             appendLine()
             append(adaptiveDiagnostics.report)
@@ -299,10 +313,15 @@ private fun drawableBitmap(drawable: Drawable): Bitmap {
     val factor = min(1f, 512f / max(w, h))
     val width = (w * factor).toInt().coerceAtLeast(1)
     val height = (h * factor).toInt().coerceAtLeast(1)
-    return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
+    val previousBounds = Rect(drawable.bounds)
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    try {
         drawable.setBounds(0, 0, width, height)
-        drawable.draw(Canvas(it))
+        drawable.draw(Canvas(bitmap))
+    } finally {
+        drawable.setBounds(previousBounds)
     }
+    return bitmap
 }
 
 private fun alphaBounds(bitmap: Bitmap): Rect? {

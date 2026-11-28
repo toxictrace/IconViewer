@@ -1,109 +1,326 @@
 package com.toxictrace.iconviewer
 
+import android.content.Context
+import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.drawable.AdaptiveIconDrawable
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
+import android.os.Build
+import android.view.Gravity
+import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
 
-internal data class AdaptiveLayerResult(
-    val previews: List<Preview>,
-    val report: String
-)
+internal data class AdaptiveLayerResult(val previews: List<Preview>, val report: String)
+private data class DrawableCopy(val drawable: Drawable, val independent: Boolean)
 
-internal fun inspectAdaptiveIcon(
-    source: AdaptiveIconDrawable,
-    resources: Resources
-): AdaptiveLayerResult {
-    val background = source.background
-    val foreground = source.foreground
+private fun drawableCopy(drawable: Drawable, resources: Resources): DrawableCopy {
+    val state = drawable.constantState
+    return if (state != null) DrawableCopy(state.newDrawable(resources).mutate(), true)
+    else DrawableCopy(drawable, false)
+}
+
+internal fun describeDrawable(drawable: Drawable, label: String): String {
+    val padding = Rect()
+    val hasPadding = drawable.getPadding(padding)
+    val hotspot = Rect()
+    drawable.getHotspotBounds(hotspot)
+    val transparentRegion = drawable.transparentRegion
+    val transparentBounds = Rect()
+    transparentRegion?.getBounds(transparentBounds)
+    val bitmapDrawable = drawable as? BitmapDrawable
+    val colorDrawable = drawable as? ColorDrawable
+    return buildString {
+        appendLine("[$label]")
+        appendLine("Class: ${drawable.javaClass.name}")
+        appendLine("Bounds: ${drawable.bounds.flattenToString()}")
+        appendLine("Intrinsic size: ${drawable.intrinsicWidth}x${drawable.intrinsicHeight}")
+        appendLine("Minimum size: ${drawable.minimumWidth}x${drawable.minimumHeight}")
+        appendLine("Padding available: $hasPadding")
+        appendLine("Padding L/T/R/B: ${padding.left}, ${padding.top}, ${padding.right}, ${padding.bottom}")
+        appendLine("Alpha: ${drawable.alpha}")
+        appendLine("Opacity: ${drawable.opacity}")
+        appendLine("Level: ${drawable.level}")
+        appendLine("Visible: ${drawable.isVisible}")
+        appendLine("Layout direction: ${drawable.layoutDirection}")
+        appendLine("State: ${drawable.state.joinToString(prefix = "[", postfix = "]")}")
+        appendLine("Changing configurations: ${drawable.changingConfigurations}")
+        appendLine("ConstantState available: ${drawable.constantState != null}")
+        appendLine("ConstantState class: ${drawable.constantState?.javaClass?.name ?: "none"}")
+        appendLine("Can apply theme: ${drawable.canApplyTheme()}")
+        appendLine("ColorFilter: ${drawable.colorFilter?.javaClass?.name ?: "none"}")
+        appendLine("Hotspot bounds: ${hotspot.flattenToString()}")
+        appendLine("Transparent region: ${if (transparentRegion == null) "not supplied" else transparentBounds.flattenToString()}")
+        if (bitmapDrawable != null) {
+            val bitmap = bitmapDrawable.bitmap
+            appendLine("BitmapDrawable target density: ${bitmapDrawable.targetDensity}")
+            appendLine("BitmapDrawable gravity: ${gravityName(bitmapDrawable.gravity)}")
+            appendLine("BitmapDrawable tile X: ${bitmapDrawable.tileModeX}")
+            appendLine("BitmapDrawable tile Y: ${bitmapDrawable.tileModeY}")
+            appendLine("Bitmap size: ${bitmap.width}x${bitmap.height}")
+            appendLine("Bitmap config: ${bitmap.config}")
+            appendLine("Bitmap density: ${bitmap.density}")
+            appendLine("Bitmap has alpha: ${bitmap.hasAlpha()}")
+            appendLine("Bitmap premultiplied: ${bitmap.isPremultiplied}")
+            appendLine("Bitmap mipmap: ${bitmap.hasMipMap()}")
+            appendLine("Bitmap allocation bytes: ${bitmap.allocationByteCount}")
+            append(analyzeBitmap(bitmap))
+        }
+        if (colorDrawable != null) {
+            appendLine("ColorDrawable ARGB: #${colorDrawable.color.toUInt().toString(16).uppercase(Locale.US).padStart(8, '0')}")
+        }
+    }
+}
+
+private fun gravityName(gravity: Int): String = when (gravity) {
+    Gravity.FILL -> "FILL"
+    Gravity.CENTER -> "CENTER"
+    else -> gravity.toString()
+}
+
+internal fun appAndDeviceDiagnostics(context: Context, app: AppRow): String {
+    val pm = context.packageManager
+    val info = app.info
+    val packageInfo = pm.getPackageInfo(app.packageName, 0)
+    @Suppress("DEPRECATION")
+    val versionCode = if (Build.VERSION.SDK_INT >= 28) packageInfo.longVersionCode else packageInfo.versionCode.toLong()
+    val metrics = context.resources.displayMetrics
+    val config = context.resources.configuration
+    fun resourceName(id: Int): String = if (id == 0) "0" else runCatching {
+        pm.getResourcesForApplication(app.packageName).getResourceName(id)
+    }.getOrElse { "unresolved ($id): ${it.javaClass.simpleName}" }
+    return buildString {
+        appendLine("[APPLICATION]")
+        appendLine("Label: ${app.label}")
+        appendLine("Package: ${app.packageName}")
+        appendLine("Version name: ${packageInfo.versionName}")
+        appendLine("Version code: $versionCode")
+        appendLine("Target SDK: ${info.targetSdkVersion}")
+        appendLine("Min SDK: ${info.minSdkVersion}")
+        appendLine("Application category: ${info.category}")
+        appendLine("Application flags: 0x${info.flags.toString(16)}")
+        appendLine("Application icon resource: ${resourceName(info.icon)}")
+        appendLine("Application round icon resource: ${resourceName(info.roundIcon)}")
+        appendLine("Source APK path: ${info.sourceDir}")
+        appendLine("Public source APK path: ${info.publicSourceDir}")
+        appendLine()
+        appendLine("[ANDROID DEVICE]")
+        appendLine("Manufacturer: ${Build.MANUFACTURER}")
+        appendLine("Brand: ${Build.BRAND}")
+        appendLine("Model: ${Build.MODEL}")
+        appendLine("Device: ${Build.DEVICE}")
+        appendLine("Product: ${Build.PRODUCT}")
+        appendLine("Hardware: ${Build.HARDWARE}")
+        appendLine("Build ID: ${Build.ID}")
+        appendLine("Fingerprint: ${Build.FINGERPRINT}")
+        appendLine("Android release: ${Build.VERSION.RELEASE}")
+        appendLine("SDK: ${Build.VERSION.SDK_INT}")
+        appendLine("Preview SDK: ${Build.VERSION.PREVIEW_SDK_INT}")
+        appendLine("Codename: ${Build.VERSION.CODENAME}")
+        appendLine("Display density: ${metrics.density}")
+        appendLine("Density DPI: ${metrics.densityDpi}")
+        appendLine("Scaled density: ${metrics.scaledDensity}")
+        appendLine("XDPI/YDPI: ${metrics.xdpi}/${metrics.ydpi}")
+        appendLine("Screen pixels: ${metrics.widthPixels}x${metrics.heightPixels}")
+        appendLine("Font scale: ${config.fontScale}")
+        appendLine("UI mode: 0x${config.uiMode.toString(16)}")
+        appendLine("Night mode: ${when (config.uiMode and Configuration.UI_MODE_NIGHT_MASK) {
+            Configuration.UI_MODE_NIGHT_YES -> "YES"
+            Configuration.UI_MODE_NIGHT_NO -> "NO"
+            else -> "UNDEFINED"
+        }}")
+        appendLine("Locale list: ${config.locales.toLanguageTags()}")
+        appendLine("Resource configuration: $config")
+    }
+}
+
+internal fun previewDiagnostics(title: String, previews: List<Preview>): String = buildString {
+    appendLine("[$title]")
+    previews.forEachIndexed { index, preview ->
+        appendLine("[${index + 1}] ${preview.title}")
+        appendLine("Description: ${preview.note}")
+        appendLine("Bitmap size: ${preview.bitmap.width}x${preview.bitmap.height}")
+        appendLine("Bitmap config: ${preview.bitmap.config}")
+        appendLine("Bitmap density: ${preview.bitmap.density}")
+        appendLine("Bitmap has alpha: ${preview.bitmap.hasAlpha()}")
+        append(analyzeBitmap(preview.bitmap))
+        appendLine()
+    }
+}
+
+internal fun inspectAdaptiveIcon(source: AdaptiveIconDrawable, resources: Resources): AdaptiveLayerResult {
     val previews = mutableListOf<Preview>()
-    val sections = StringBuilder()
+    val report = StringBuilder()
+    val sourceBackground = source.background
+    val sourceForeground = source.foreground
+    val sourceMonochrome = if (Build.VERSION.SDK_INT >= 33) source.monochrome else null
 
-    fun cloneDrawable(drawable: Drawable): Drawable {
-        val state = drawable.constantState
-        return (state?.newDrawable(resources) ?: drawable).mutate()
+    report.appendLine("[ADAPTIVE ICON METADATA]")
+    report.appendLine("Drawable class: ${source.javaClass.name}")
+    report.appendLine("Intrinsic size: ${source.intrinsicWidth}x${source.intrinsicHeight}")
+    report.appendLine("Bounds before diagnostics: ${source.bounds.flattenToString()}")
+    report.appendLine("Extra inset fraction: ${AdaptiveIconDrawable.getExtraInsetFraction()}")
+    report.appendLine("Layer bleed per side: ${format(AdaptiveIconDrawable.getExtraInsetFraction() * 100)}% of parent bounds")
+    report.appendLine("Monochrome layer available: ${sourceMonochrome != null}")
+    report.appendLine()
+    report.append(describeDrawable(sourceBackground, "SOURCE BACKGROUND DRAWABLE"))
+    report.append(describeDrawable(sourceForeground, "SOURCE FOREGROUND DRAWABLE"))
+    if (sourceMonochrome != null) report.append(describeDrawable(sourceMonochrome, "SOURCE MONOCHROME DRAWABLE"))
+    else report.appendLine("[SOURCE MONOCHROME DRAWABLE]\nUnavailable or API level below 33")
+
+    val parentCopy = drawableCopy(source, resources)
+    val working = parentCopy.drawable as? AdaptiveIconDrawable ?: source
+    val parentBoundsBefore = Rect(working.bounds)
+    val originalBackgroundBounds = Rect(working.background.bounds)
+    val originalForegroundBounds = Rect(working.foreground.bounds)
+    val width = source.intrinsicWidth.takeIf { it > 0 } ?: 192
+    val height = source.intrinsicHeight.takeIf { it > 0 } ?: 192
+    val scale = min(1f, 768f / max(width, height))
+    val canvasWidth = (width * scale).toInt().coerceAtLeast(1)
+    val canvasHeight = (height * scale).toInt().coerceAtLeast(1)
+    val viewport = Rect(0, 0, canvasWidth, canvasHeight)
+    val parentBitmap = Bitmap.createBitmap(canvasWidth, canvasHeight, Bitmap.Config.ARGB_8888)
+    val actualBackgroundBounds: Rect
+    val actualForegroundBounds: Rect
+    val maskPath: Path
+    val hotspotBounds = Rect()
+    try {
+        working.setBounds(viewport)
+        working.draw(Canvas(parentBitmap))
+        actualBackgroundBounds = Rect(working.background.bounds)
+        actualForegroundBounds = Rect(working.foreground.bounds)
+        maskPath = Path(working.iconMask)
+        working.getHotspotBounds(hotspotBounds)
+    } finally {
+        working.setBounds(parentBoundsBefore)
+        working.background.setBounds(originalBackgroundBounds)
+        working.foreground.setBounds(originalForegroundBounds)
     }
 
-    fun renderLayer(drawable: Drawable, label: String): Pair<Bitmap, String> {
-        val copy = cloneDrawable(drawable)
-        val before = Rect(copy.bounds)
-        val width = copy.intrinsicWidth.takeIf { it > 0 } ?: source.intrinsicWidth.coerceAtLeast(192)
-        val height = copy.intrinsicHeight.takeIf { it > 0 } ?: source.intrinsicHeight.coerceAtLeast(192)
-        val scale = min(1f, 768f / max(width, height))
-        val bitmapWidth = (width * scale).toInt().coerceAtLeast(1)
-        val bitmapHeight = (height * scale).toInt().coerceAtLeast(1)
-        val bitmap = Bitmap.createBitmap(bitmapWidth, bitmapHeight, Bitmap.Config.ARGB_8888)
-        copy.setBounds(0, 0, bitmapWidth, bitmapHeight)
-        copy.draw(Canvas(bitmap))
-        val after = Rect(copy.bounds)
-        val stats = analyzeBitmap(bitmap)
-        sections.appendLine("[$label]")
-        sections.appendLine("Drawable class: ${drawable.javaClass.name}")
-        sections.appendLine("Intrinsic size: ${drawable.intrinsicWidth}x${drawable.intrinsicHeight}")
-        sections.appendLine("Bounds before render: ${before.flattenToString()}")
-        sections.appendLine("Bounds after render: ${after.flattenToString()}")
-        sections.appendLine("Bitmap size: ${bitmap.width}x${bitmap.height}")
-        sections.appendLine("Bitmap config: ${bitmap.config}")
-        sections.appendLine("Bitmap density: ${bitmap.density}")
-        sections.appendLine("Has alpha: ${bitmap.hasAlpha()}")
-        sections.append(stats)
-        sections.appendLine()
-        return bitmap to stats
+    report.appendLine("[ADAPTIVE DRAW OPERATION]")
+    report.appendLine("Independent clone created: ${parentCopy.independent}")
+    report.appendLine("Parent bounds before: ${parentBoundsBefore.flattenToString()}")
+    report.appendLine("Parent bounds used: ${viewport.flattenToString()}")
+    report.appendLine("Parent bounds restored: ${working.bounds.flattenToString()}")
+    report.appendLine("Background bounds assigned by platform: ${actualBackgroundBounds.flattenToString()}")
+    report.appendLine("Foreground bounds assigned by platform: ${actualForegroundBounds.flattenToString()}")
+    report.appendLine("Hotspot bounds: ${hotspotBounds.flattenToString()}")
+    report.appendLine()
+
+    val backgroundViewport = renderAtBounds(sourceBackground, resources, actualBackgroundBounds, viewport)
+    val foregroundViewport = renderAtBounds(sourceForeground, resources, actualForegroundBounds, viewport)
+    val backgroundFull = renderFullBounds(sourceBackground, resources, actualBackgroundBounds)
+    val foregroundFull = renderFullBounds(sourceForeground, resources, actualForegroundBounds)
+
+    val rawComposite = Bitmap.createBitmap(canvasWidth, canvasHeight, Bitmap.Config.ARGB_8888)
+    Canvas(rawComposite).apply {
+        drawBitmap(backgroundViewport, 0f, 0f, null)
+        drawBitmap(foregroundViewport, 0f, 0f, null)
+    }
+    val foregroundChecker = checkerboard(canvasWidth, canvasHeight).also {
+        Canvas(it).drawBitmap(foregroundViewport, 0f, 0f, null)
+    }
+    val backgroundChecker = checkerboard(canvasWidth, canvasHeight).also {
+        Canvas(it).drawBitmap(backgroundViewport, 0f, 0f, null)
     }
 
-    val (backgroundBitmap, _) = renderLayer(background, "BACKGROUND")
-    val (foregroundBitmap, _) = renderLayer(foreground, "FOREGROUND")
-    val parentCopy = cloneDrawable(source)
-    val parentBefore = Rect(parentCopy.bounds)
-    val parentWidth = source.intrinsicWidth.takeIf { it > 0 } ?: 192
-    val parentHeight = source.intrinsicHeight.takeIf { it > 0 } ?: 192
-    val parentScale = min(1f, 768f / max(parentWidth, parentHeight))
-    val parentBitmap = Bitmap.createBitmap(
-        (parentWidth * parentScale).toInt().coerceAtLeast(1),
-        (parentHeight * parentScale).toInt().coerceAtLeast(1),
-        Bitmap.Config.ARGB_8888
-    )
-    parentCopy.setBounds(0, 0, parentBitmap.width, parentBitmap.height)
-    parentCopy.draw(Canvas(parentBitmap))
-    val parentAfter = Rect(parentCopy.bounds)
-    sections.appendLine("[ADAPTIVE DRAWABLE]")
-    sections.appendLine("Drawable class: ${source.javaClass.name}")
-    sections.appendLine("Intrinsic size: ${source.intrinsicWidth}x${source.intrinsicHeight}")
-    sections.appendLine("Bounds before render: ${parentBefore.flattenToString()}")
-    sections.appendLine("Bounds after render: ${parentAfter.flattenToString()}")
-    sections.append(analyzeBitmap(parentBitmap))
-    sections.appendLine()
+    val maskBitmap = Bitmap.createBitmap(canvasWidth, canvasHeight, Bitmap.Config.ARGB_8888)
+    Canvas(maskBitmap).apply {
+        drawColor(Color.WHITE)
+        drawPath(maskPath, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK })
+    }
+    val maskBounds = RectF()
+    maskPath.computeBounds(maskBounds, true)
+    report.appendLine("[PLATFORM ADAPTIVE MASK]")
+    report.appendLine("Mask path bounds: $maskBounds")
+    report.appendLine("Mask path convex: ${maskPath.isConvex}")
+    report.appendLine("Mask path fill type: ${maskPath.fillType}")
+    val approximation = runCatching { maskPath.approximate(0.5f) }.getOrNull()
+    if (approximation != null) {
+        report.appendLine("Path approximation points: ${approximation.size / 3}")
+        report.appendLine("Path points X,Y (max 64): ${approximation.asList().chunked(3).take(64).joinToString("; ") { "${format(it[1])},${format(it[2])}" }}")
+    } else report.appendLine("Path approximation: unavailable")
+    report.append(analyzeBitmap(maskBitmap))
+    report.appendLine()
 
-    val rawComposite = Bitmap.createBitmap(
-        max(backgroundBitmap.width, foregroundBitmap.width),
-        max(backgroundBitmap.height, foregroundBitmap.height),
-        Bitmap.Config.ARGB_8888
-    )
-    val compositeCanvas = Canvas(rawComposite)
-    compositeCanvas.drawBitmap(backgroundBitmap, 0f, 0f, null)
-    compositeCanvas.drawBitmap(foregroundBitmap, 0f, 0f, null)
-
-    val foregroundChecker = checkerboard(foregroundBitmap.width, foregroundBitmap.height)
-    Canvas(foregroundChecker).drawBitmap(foregroundBitmap, 0f, 0f, null)
+    val monochrome = sourceMonochrome?.let {
+        renderAtBounds(it, resources, expandedBounds(viewport, AdaptiveIconDrawable.getExtraInsetFraction()), viewport)
+    }
+    val monochromeChecker = monochrome?.let {
+        checkerboard(canvasWidth, canvasHeight).also { checker -> Canvas(checker).drawBitmap(it, 0f, 0f, null) }
+    }
 
     previews += Preview("Adaptive: Android", "Штатная композиция с adaptive mask", parentBitmap)
-    previews += Preview("Background", "Фоновый слой без маски", backgroundBitmap)
-    previews += Preview("Foreground", "Передний слой с прозрачностью", foregroundBitmap)
-    previews += Preview("Foreground / checker", "Прозрачность на шахматном фоне", foregroundChecker)
+    previews += Preview("Platform mask", "Фактический mask path AdaptiveIconDrawable", maskBitmap)
+    previews += Preview("Background viewport", "Фоновый слой в координатах родительской иконки", backgroundViewport)
+    previews += Preview("Foreground viewport", "Передний слой в координатах родительской иконки", foregroundViewport)
+    previews += Preview("Background checker", "Фоновый слой на шахматной подложке без маски", backgroundChecker)
+    previews += Preview("Foreground checker", "Передний слой на шахматной подложке без маски", foregroundChecker)
+    previews += Preview("Background full bleed", "Полный слой с платформенными bleed bounds", backgroundFull)
+    previews += Preview("Foreground full bleed", "Полный слой с платформенными bleed bounds", foregroundFull)
     previews += Preview("Layers composite", "Background + foreground без adaptive mask", rawComposite)
+    if (monochrome != null) previews += Preview("Monochrome", "Монохромный слой без системной тонировки", monochrome)
+    if (monochromeChecker != null) previews += Preview("Monochrome checker", "Монохромный слой на шахматной подложке", monochromeChecker)
 
-    sections.insert(0, "Adaptive layer diagnostics\n")
-    sections.appendLine("Composition note: layer previews are rendered independently.")
-    sections.appendLine("Layers composite is an unmasked alpha composition.")
-    sections.appendLine("Adaptive preview is rendered by AdaptiveIconDrawable.")
-    sections.appendLine("Platform adaptive mask and layer insets can change visible output.")
-    return AdaptiveLayerResult(previews, sections.toString())
+    report.appendLine("[ADAPTIVE LAYER COORDINATES]")
+    report.appendLine("Background viewport bounds: ${actualBackgroundBounds.flattenToString()}")
+    report.appendLine("Foreground viewport bounds: ${actualForegroundBounds.flattenToString()}")
+    report.appendLine("Background full bleed bitmap: ${backgroundFull.width}x${backgroundFull.height}")
+    report.appendLine("Foreground full bleed bitmap: ${foregroundFull.width}x${foregroundFull.height}")
+    report.appendLine("Viewport images preserve platform child bounds and crop at parent viewport.")
+    report.appendLine("Full bleed images expose the complete child bounds.")
+    report.appendLine("Manual layer composite does not apply the adaptive mask.")
+    report.appendLine("Android preview is drawn by AdaptiveIconDrawable with its platform mask.")
+    report.appendLine("Public API does not expose app-authored XML layer inset values directly.")
+    report.appendLine("Actual child bounds assigned during draw are recorded above.")
+    report.appendLine()
+    report.append(previewDiagnostics("ADAPTIVE PREVIEW PIXEL ANALYSIS", previews))
+    return AdaptiveLayerResult(previews, report.toString())
+}
+
+private fun renderAtBounds(source: Drawable, resources: Resources, bounds: Rect, viewport: Rect): Bitmap {
+    val copy = drawableCopy(source, resources)
+    val drawable = copy.drawable
+    val previousBounds = Rect(drawable.bounds)
+    val bitmap = Bitmap.createBitmap(viewport.width(), viewport.height(), Bitmap.Config.ARGB_8888)
+    try {
+        drawable.setBounds(bounds)
+        drawable.draw(Canvas(bitmap))
+    } finally {
+        drawable.setBounds(previousBounds)
+    }
+    return bitmap
+}
+
+private fun renderFullBounds(source: Drawable, resources: Resources, bounds: Rect): Bitmap {
+    val copy = drawableCopy(source, resources)
+    val drawable = copy.drawable
+    val previousBounds = Rect(drawable.bounds)
+    val bitmap = Bitmap.createBitmap(bounds.width().coerceAtLeast(1), bounds.height().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+    try {
+        drawable.setBounds(bounds)
+        val canvas = Canvas(bitmap)
+        canvas.translate(-bounds.left.toFloat(), -bounds.top.toFloat())
+        drawable.draw(canvas)
+    } finally {
+        drawable.setBounds(previousBounds)
+    }
+    return bitmap
+}
+
+private fun expandedBounds(bounds: Rect, inset: Float): Rect {
+    val dx = (bounds.width() * inset).toInt()
+    val dy = (bounds.height() * inset).toInt()
+    return Rect(bounds.left - dx, bounds.top - dy, bounds.right + dx, bounds.bottom + dy)
 }
 
 private fun checkerboard(width: Int, height: Int): Bitmap {
@@ -111,16 +328,14 @@ private fun checkerboard(width: Int, height: Int): Bitmap {
     val canvas = Canvas(bitmap)
     val cell = (min(width, height) / 8).coerceAtLeast(4)
     val paint = Paint()
-    for (y in 0 until height step cell) {
-        for (x in 0 until width step cell) {
-            paint.color = if (((x / cell) + (y / cell)) % 2 == 0) 0xFF777777.toInt() else 0xFFBBBBBB.toInt()
-            canvas.drawRect(x.toFloat(), y.toFloat(), (x + cell).toFloat(), (y + cell).toFloat(), paint)
-        }
+    for (y in 0 until height step cell) for (x in 0 until width step cell) {
+        paint.color = if (((x / cell) + (y / cell)) % 2 == 0) 0xFF777777.toInt() else 0xFFBBBBBB.toInt()
+        canvas.drawRect(x.toFloat(), y.toFloat(), (x + cell).toFloat(), (y + cell).toFloat(), paint)
     }
     return bitmap
 }
 
-private fun analyzeBitmap(bitmap: Bitmap): String {
+internal fun analyzeBitmap(bitmap: Bitmap): String {
     val pixels = IntArray(bitmap.width * bitmap.height)
     bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
     var transparent = 0
@@ -130,56 +345,84 @@ private fun analyzeBitmap(bitmap: Bitmap): String {
     var top = bitmap.height
     var right = -1
     var bottom = -1
+    var left40 = bitmap.width
+    var top40 = bitmap.height
+    var right40 = -1
+    var bottom40 = -1
+    var left128 = bitmap.width
+    var top128 = bitmap.height
+    var right128 = -1
+    var bottom128 = -1
     var weightedX = 0.0
     var weightedY = 0.0
     var alphaSum = 0L
-    var opaqueLeft = bitmap.width
-    var opaqueTop = bitmap.height
-    var opaqueRight = -1
-    var opaqueBottom = -1
+    var redSum = 0L
+    var greenSum = 0L
+    var blueSum = 0L
+    var redMin = 255
+    var greenMin = 255
+    var blueMin = 255
+    var redMax = 0
+    var greenMax = 0
+    var blueMax = 0
+    val colors = HashMap<Int, Int>()
     for (index in pixels.indices) {
-        val alpha = Color.alpha(pixels[index])
+        val pixel = pixels[index]
+        val alpha = Color.alpha(pixel)
+        val red = Color.red(pixel)
+        val green = Color.green(pixel)
+        val blue = Color.blue(pixel)
         val x = index % bitmap.width
         val y = index / bitmap.width
-        when (alpha) {
-            0 -> transparent++
-            255 -> {
-                opaque++
-                opaqueLeft = min(opaqueLeft, x)
-                opaqueTop = min(opaqueTop, y)
-                opaqueRight = max(opaqueRight, x)
-                opaqueBottom = max(opaqueBottom, y)
-            }
-            else -> partial++
-        }
+        if (alpha == 0) transparent++ else if (alpha == 255) opaque++ else partial++
         if (alpha > 0) {
-            left = min(left, x)
-            top = min(top, y)
-            right = max(right, x)
-            bottom = max(bottom, y)
+            left = min(left, x); top = min(top, y); right = max(right, x); bottom = max(bottom, y)
             weightedX += (x + 0.5) * alpha
             weightedY += (y + 0.5) * alpha
             alphaSum += alpha
+            redSum += red.toLong() * alpha
+            greenSum += green.toLong() * alpha
+            blueSum += blue.toLong() * alpha
+            redMin = min(redMin, red); greenMin = min(greenMin, green); blueMin = min(blueMin, blue)
+            redMax = max(redMax, red); greenMax = max(greenMax, green); blueMax = max(blueMax, blue)
+            val key = ((red shr 3) shl 10) or ((green shr 3) shl 5) or (blue shr 3)
+            colors[key] = (colors[key] ?: 0) + 1
         }
+        if (alpha > 40) { left40 = min(left40, x); top40 = min(top40, y); right40 = max(right40, x); bottom40 = max(bottom40, y) }
+        if (alpha >= 128) { left128 = min(left128, x); top128 = min(top128, y); right128 = max(right128, x); bottom128 = max(bottom128, y) }
     }
-    val total = pixels.size
-    val bbox = if (right >= left && bottom >= top) Rect(left, top, right + 1, bottom + 1) else null
-    val opaqueBox = if (opaqueRight >= opaqueLeft && opaqueBottom >= opaqueTop)
-        Rect(opaqueLeft, opaqueTop, opaqueRight + 1, opaqueBottom + 1) else null
-    val center = if (alphaSum > 0) "${"%.2f".format(weightedX / alphaSum)}, ${"%.2f".format(weightedY / alphaSum)}" else "empty"
-    val margins = bbox?.let { "${it.left}, ${it.top}, ${bitmap.width - it.right}, ${bitmap.height - it.bottom}" } ?: "n/a"
-    val scale = bbox?.let { "${"%.2f".format(it.width().toFloat() / bitmap.width * 100)}% x ${"%.2f".format(it.height().toFloat() / bitmap.height * 100)}%" } ?: "n/a"
+    fun box(l: Int, t: Int, r: Int, b: Int): Rect? = if (r >= l && b >= t) Rect(l, t, r + 1, b + 1) else null
+    val visible = box(left, top, right, bottom)
+    val alpha40 = box(left40, top40, right40, bottom40)
+    val alpha128 = box(left128, top128, right128, bottom128)
+    val center = if (alphaSum > 0) "${format(weightedX / alphaSum)}, ${format(weightedY / alphaSum)}" else "empty"
+    val margins = visible?.let { "${it.left}, ${it.top}, ${bitmap.width - it.right}, ${bitmap.height - it.bottom}" } ?: "n/a"
+    val size = visible?.let { "${format(it.width().toDouble() / bitmap.width * 100)}% x ${format(it.height().toDouble() / bitmap.height * 100)}%" } ?: "n/a"
+    val mean = if (alphaSum > 0) "${format(redSum.toDouble() / alphaSum)}, ${format(greenSum.toDouble() / alphaSum)}, ${format(blueSum.toDouble() / alphaSum)}" else "n/a"
+    val topColors = colors.entries.sortedByDescending { it.value }.take(8).joinToString("; ") { (key, count) ->
+        val r = ((key shr 10) and 31) * 255 / 31
+        val g = ((key shr 5) and 31) * 255 / 31
+        val b = (key and 31) * 255 / 31
+        "#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}=${format(count.toDouble() / max(1, pixels.size) * 100)}%"
+    }
     return buildString {
-        appendLine("Pixel count: $total")
+        appendLine("Pixel count: ${pixels.size}")
         appendLine("Transparent pixels (A=0): $transparent")
-        appendLine("Partially transparent pixels (1..254): $partial")
+        appendLine("Partially transparent pixels (A=1..254): $partial")
         appendLine("Opaque pixels (A=255): $opaque")
-        appendLine("Visible alpha bounds: ${bbox?.flattenToString() ?: "empty"}")
-        appendLine("Opaque bounds: ${opaqueBox?.flattenToString() ?: "empty"}")
-        appendLine("Visible bbox margins L/T/R/B: $margins")
-        appendLine("Visible bbox size / canvas: $scale")
-        appendLine("Alpha-weighted geometric center: $center")
-        appendLine("Visible bbox area: ${bbox?.let { it.width() * it.height() } ?: 0}")
-        appendLine("Opaque pixel area: $opaque")
+        appendLine("Visible bounds A>0: ${visible?.flattenToString() ?: "empty"}")
+        appendLine("Bounds A>40: ${alpha40?.flattenToString() ?: "empty"}")
+        appendLine("Bounds A>=128: ${alpha128?.flattenToString() ?: "empty"}")
+        appendLine("Visible margins L/T/R/B: $margins")
+        appendLine("Visible bbox size / canvas: $size")
+        appendLine("Alpha-weighted center X/Y: $center")
+        appendLine("Alpha-weighted mean RGB: $mean")
+        appendLine("RGB min: $redMin, $greenMin, $blueMin")
+        appendLine("RGB max: $redMax, $greenMax, $blueMax")
+        appendLine("Quantized unique colors (5 bits/channel): ${colors.size}")
+        appendLine("Most frequent quantized colors: $topColors")
     }
 }
+
+private fun format(value: Double): String = String.format(Locale.US, "%.3f", value)
+private fun format(value: Float): String = String.format(Locale.US, "%.3f", value)

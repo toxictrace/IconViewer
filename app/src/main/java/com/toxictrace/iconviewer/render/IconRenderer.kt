@@ -59,6 +59,31 @@ class IconRenderer(context: Context) {
     var glass: IconGlass = IconGlass.OFF
     private val glassPainter = GlassPainter()
 
+    fun diagnosticConfiguration(): String = buildString {
+        appendLine("[SUPERNOVA RENDERER CONFIGURATION]")
+        appendLine("Renderer class: ${javaClass.name}")
+        appendLine("Resolution scale: $resolutionScale")
+        appendLine("Icon size: ${iconSizePx}px")
+        appendLine("Base icon size: ${ICON_SIZE_DP}dp")
+        appendLine("Legacy inset fraction: $LEGACY_INSET_FRACTION")
+        appendLine("Legacy shape fill: $LEGACY_SHAPE_FILL")
+        appendLine("Adaptive bleed: $ADAPTIVE_BLEED")
+        appendLine("Platform bleed: $PLATFORM_BLEED")
+        appendLine("Normalized content fraction: $NORMALIZED_CONTENT")
+        appendLine("Alpha threshold: $ALPHA_THRESHOLD")
+        appendLine("Plate color ARGB: 0x${PLATE_COLOR.toUInt().toString(16)}")
+        appendLine("Plate radius fraction: $PLATE_RADIUS_FRACTION")
+        appendLine("Plate content fraction: $PLATE_CONTENT")
+        appendLine("Shaped plate content fraction: $SHAPED_PLATE_CONTENT")
+        appendLine("Shadow blur DP: $SHADOW_BLUR_DP")
+        appendLine("Shadow offset Y DP: $SHADOW_OFFSET_Y_DP")
+        appendLine("Shadow color ARGB: 0x${SHADOW_COLOR.toUInt().toString(16)}")
+        appendLine("Legacy mode: $reshapeLegacy")
+        appendLine("Glass mode: $glass")
+        appendLine("Shadow enabled: $shadow")
+    }
+
+
     fun render(
         source: Drawable,
         decoration: IconPackDecoration? = null,
