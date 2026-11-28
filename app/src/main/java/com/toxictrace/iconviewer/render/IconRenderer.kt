@@ -855,22 +855,22 @@ class IconRenderer(context: Context) {
     }
 
     private fun drawShapedBase(canvas: Canvas, source: Drawable, packScale: Float, hasBack: Boolean) {
+        // Icon-pack XML resources can wrap an AdaptiveIconDrawable in one or
+        // more InsetDrawables. Drawing that wrapper normally re-applies the
+        // platform's circular mask before the selected shape can clip it.
+        if (containsWrappedAdaptiveIcon(source)) {
+            val fraction = if (hasBack) packScale.coerceIn(0.3f, 1f) else LEGACY_SHAPE_FILL
+            val drawnSize = (iconSizePx * fraction).roundToInt()
+            val offset = (iconSizePx - drawnSize) / 2
+            drawAdaptiveWithoutPlatformMask(
+                canvas,
+                source,
+                Rect(offset, offset, offset + drawnSize, offset + drawnSize)
+            )
+            return
+        }
         if (source is AdaptiveIconDrawable) {
-            // Draw the adaptive layers directly so our shape replaces the
-            // platform mask instead of compounding with it.
-            val bleed = (iconSizePx * AdaptiveIconDrawable.getExtraInsetFraction()).roundToInt()
-            val bounds = Rect(-bleed, -bleed, iconSizePx + bleed, iconSizePx + bleed)
-            val background = source.background
-            val foreground = source.foreground
-            val previousBackgroundBounds = background?.let { Rect(it.bounds) }
-            val previousForegroundBounds = foreground?.let { Rect(it.bounds) }
-            try {
-                background?.let { it.bounds = bounds; it.draw(canvas) }
-                foreground?.let { it.bounds = bounds; it.draw(canvas) }
-            } finally {
-                if (background != null && previousBackgroundBounds != null) background.bounds = previousBackgroundBounds
-                if (foreground != null && previousForegroundBounds != null) foreground.bounds = previousForegroundBounds
-            }
+            drawAdaptiveLayers(canvas, source, Rect(0, 0, iconSizePx, iconSizePx))
             return
         }
         if (hasBack) {
@@ -883,6 +883,56 @@ class IconRenderer(context: Context) {
         val offset = (iconSizePx - drawnSize) / 2
         source.setBounds(offset, offset, offset + drawnSize, offset + drawnSize)
         source.draw(canvas)
+    }
+
+    private fun containsWrappedAdaptiveIcon(drawable: Drawable): Boolean =
+        when (drawable) {
+            is AdaptiveIconDrawable -> true
+            is InsetDrawable -> drawable.drawable?.let(::containsWrappedAdaptiveIcon) == true
+            else -> false
+        }
+
+    private fun drawAdaptiveWithoutPlatformMask(canvas: Canvas, drawable: Drawable, bounds: Rect) {
+        val oldBounds = Rect(drawable.bounds)
+        try {
+            drawable.bounds = bounds
+            when (drawable) {
+                is AdaptiveIconDrawable -> drawAdaptiveLayers(canvas, drawable, Rect(drawable.bounds))
+                is InsetDrawable -> {
+                    val child = drawable.drawable
+                    if (child != null) {
+                        drawAdaptiveWithoutPlatformMask(canvas, child, Rect(child.bounds))
+                    } else {
+                        drawable.draw(canvas)
+                    }
+                }
+                else -> drawable.draw(canvas)
+            }
+        } finally {
+            drawable.bounds = oldBounds
+        }
+    }
+
+    private fun drawAdaptiveLayers(canvas: Canvas, source: AdaptiveIconDrawable, bounds: Rect) {
+        val bleed = (maxOf(bounds.width(), bounds.height()) *
+            AdaptiveIconDrawable.getExtraInsetFraction()).roundToInt()
+        val layerBounds = Rect(
+            bounds.left - bleed,
+            bounds.top - bleed,
+            bounds.right + bleed,
+            bounds.bottom + bleed
+        )
+        val background = source.background
+        val foreground = source.foreground
+        val previousBackgroundBounds = background?.let { Rect(it.bounds) }
+        val previousForegroundBounds = foreground?.let { Rect(it.bounds) }
+        try {
+            background?.let { it.bounds = layerBounds; it.draw(canvas) }
+            foreground?.let { it.bounds = layerBounds; it.draw(canvas) }
+        } finally {
+            if (background != null && previousBackgroundBounds != null) background.bounds = previousBackgroundBounds
+            if (foreground != null && previousForegroundBounds != null) foreground.bounds = previousForegroundBounds
+        }
     }
 
     // The pack ships one mask used by every icon; rasterize it once instead
