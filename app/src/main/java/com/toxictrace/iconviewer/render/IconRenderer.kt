@@ -143,8 +143,8 @@ class IconRenderer(context: Context) {
         val output = createBitmap(size, size)
         val canvas = Canvas(output)
 
-        // Keep the established dominant-colour plate algorithm.
-        // The icon-pack background remains a texture over that darker colour.
+        // Keep the dominant-colour plate beneath transparent iconback pixels.
+        // The iconback itself stays fully opaque and is cropped by the selected shape.
         canvas.drawPath(
             platePath,
             Paint(Paint.ANTI_ALIAS_FLAG).apply { color = plateColor }
@@ -170,7 +170,7 @@ class IconRenderer(context: Context) {
                 backBitmap,
                 null,
                 RectF(offset, offset, offset + drawnSize, offset + drawnSize),
-                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { alpha = 72 }
+                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             )
             canvas.restore()
             backBitmap.recycle()

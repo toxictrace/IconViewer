@@ -289,27 +289,28 @@ private fun inspect(
                 this.shadow = shadow
             }
             val output = when {
-                packIcon != null -> engine.renderPackIcon(
+                // A themed icon is already complete. Apply only the selected shape.
+                packIcon != null -> engine.render(
                     packIcon,
-                    packDecoration,
-                    form,
-                    custom,
-                    selectedGlass
+                    decoration = null,
+                    shape = form,
+                    customShape = custom,
+                    glass = selectedGlass
                 )
-                packDecoration != null -> engine.renderPackIcon(
+                // Missing themed icons use the pack background and a circular system icon.
+                else -> engine.renderPackIcon(
                     pm.getApplicationIcon(app.info),
-                    packDecoration,
+                    packDecoration?.copy(mask = null, upon = null),
                     form,
                     custom,
                     selectedGlass
                 )
-                else -> null
             }
-            output?.let {
-                val note = when {
-                    packIcon != null && packDecoration != null -> "appfilter.xml + iconback / iconmask / iconupon"
-                    packIcon != null -> "Тематическая иконка, маска выбранной формы"
-                    else -> "iconback / iconmask / iconupon"
+            output.let {
+                val note = if (packIcon != null) {
+                    "Готовая иконка appfilter.xml, только маска формы"
+                } else {
+                    "Системная иконка кругом поверх iconback"
                 }
                 Preview(form.name, note, IconRenderer.bitmapOf(it) ?: drawableBitmap(it))
             }
