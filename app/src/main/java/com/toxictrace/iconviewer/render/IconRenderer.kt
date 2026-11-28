@@ -694,6 +694,7 @@ class IconRenderer(context: Context) {
         fun bitmapOf(icon: Drawable): Bitmap? =
             (icon as? BitmapDrawable)?.bitmap ?: (icon as? ShadowedIconDrawable)?.bitmap
 
+        private const val PACK_CIRCLE_CONTENT = 0.72f
         private const val ICON_SIZE_DP = 48f
         private const val LEGACY_INSET_FRACTION = 0.04f
         private const val LEGACY_SHAPE_FILL = 1.18f
