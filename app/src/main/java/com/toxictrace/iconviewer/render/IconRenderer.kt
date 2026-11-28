@@ -93,7 +93,8 @@ class IconRenderer(context: Context) {
         decoration: IconPackDecoration? = null,
         shape: IconShape = IconShape.SYSTEM,
         customShape: CustomShapeSpec? = null,
-        glass: IconGlass = this.glass
+        glass: IconGlass = this.glass,
+        fillPackArtworkToShape: Boolean = false
     ): Drawable {
         val bitmap = Bitmap.createBitmap(iconSizePx, iconSizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
@@ -108,7 +109,7 @@ class IconRenderer(context: Context) {
             decoration?.backs.isNullOrEmpty() && source !is AdaptiveIconDrawable
         val shouldNormalize = reshapeLegacy != ReshapeLegacy.OFF && isRawLegacy
         // The pane's outline, when there is one: the shadow keeps clear of it.
-        val glassMask = drawSource(canvas, source, decoration, shapePath, glass)
+        val glassMask = drawSource(canvas, source, decoration, shapePath, glass, fillPackArtworkToShape)
 
         // Glass sizes and places a legacy icon itself.
         var flat = if (shouldNormalize && glassMask == null) normalized(bitmap) else bitmap
@@ -550,7 +551,8 @@ class IconRenderer(context: Context) {
         source: Drawable,
         decoration: IconPackDecoration?,
         shapePath: Path?,
-        glass: IconGlass
+        glass: IconGlass,
+        fillPackArtworkToShape: Boolean
     ): Path? {
         // Apply the selected form to the complete icon-pack composition.
         // Clipping only app artwork leaves a round iconback visible.
@@ -581,7 +583,10 @@ class IconRenderer(context: Context) {
             }
 
             if (glassMask == null && shapePath != null) {
-                drawShapedBase(canvas, source, scale, hasBack = back != null)
+                val artworkFillScale = if (fillPackArtworkToShape && back == null && !containsAdaptiveIcon(source)) {
+                    packArtworkCoverScale(source, shapePath)
+                } else null
+                drawShapedBase(canvas, source, scale, hasBack = back != null, fillScale = artworkFillScale)
             } else if (glassMask == null) {
                 drawBase(canvas, source, scale, hasBack = back != null)
             }
@@ -651,6 +656,81 @@ class IconRenderer(context: Context) {
         shapeBitmap.recycle()
         testBitmap.recycle()
         return 3f
+    }
+
+    // Finds the smallest centered scale that makes the pack artwork's outer
+    // alpha silhouette cover the selected shape. Internal transparent holes are ignored.
+    private fun packArtworkCoverScale(source: Drawable, shape: Path): Float {
+        val size = iconSizePx
+        val sourceBitmap = createBitmap(size, size)
+        val oldBounds = Rect(source.bounds)
+        try {
+            source.setBounds(0, 0, size, size)
+            source.draw(Canvas(sourceBitmap))
+        } finally {
+            source.bounds = oldBounds
+        }
+
+        val pixels = IntArray(size * size)
+        sourceBitmap.getPixels(pixels, 0, size, 0, 0, size, size)
+        val outside = BooleanArray(size * size)
+        val queue = IntArray(size * size)
+        var head = 0
+        var tail = 0
+        fun add(index: Int) {
+            if (!outside[index] && Color.alpha(pixels[index]) <= 8) {
+                outside[index] = true
+                queue[tail++] = index
+            }
+        }
+        for (x in 0 until size) {
+            add(x)
+            add((size - 1) * size + x)
+        }
+        for (y in 0 until size) {
+            add(y * size)
+            add(y * size + size - 1)
+        }
+        while (head < tail) {
+            val index = queue[head++]
+            val x = index % size
+            val y = index / size
+            if (x > 0) add(index - 1)
+            if (x + 1 < size) add(index + 1)
+            if (y > 0) add(index - size)
+            if (y + 1 < size) add(index + size)
+        }
+        sourceBitmap.recycle()
+        if (tail == 0) return LEGACY_SHAPE_FILL
+
+        val shapeBitmap = createBitmap(size, size)
+        Canvas(shapeBitmap).drawPath(shape, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+        val shapePixels = IntArray(size * size)
+        shapeBitmap.getPixels(shapePixels, 0, size, 0, 0, size, size)
+        shapeBitmap.recycle()
+
+        fun covers(scale: Float): Boolean {
+            val center = size / 2f
+            for (y in 0 until size) {
+                for (x in 0 until size) {
+                    if (Color.alpha(shapePixels[y * size + x]) <= 8) continue
+                    val sx = ((x + 0.5f - center) / scale + center).toInt()
+                    val sy = ((y + 0.5f - center) / scale + center).toInt()
+                    if (sx !in 0 until size || sy !in 0 until size || outside[sy * size + sx]) return false
+                }
+            }
+            return true
+        }
+
+        if (covers(1f)) return 1f
+        var low = 1f
+        var high = 3f
+        if (!covers(high)) return high
+        repeat(16) {
+            val middle = (low + high) / 2f
+            if (covers(middle)) high = middle else low = middle
+        }
+        return high
     }
 
     // Returns the largest centered circle fully contained by the selected shape.
@@ -856,7 +936,7 @@ class IconRenderer(context: Context) {
         source.draw(canvas)
     }
 
-    private fun drawShapedBase(canvas: Canvas, source: Drawable, packScale: Float, hasBack: Boolean) {
+    private fun drawShapedBase(canvas: Canvas, source: Drawable, packScale: Float, hasBack: Boolean, fillScale: Float? = null) {
         if (containsAdaptiveIcon(source)) {
             val fraction = if (hasBack) packScale.coerceIn(0.3f, 1f) else LEGACY_SHAPE_FILL
             val drawnSize = (iconSizePx * fraction).roundToInt()
@@ -874,7 +954,7 @@ class IconRenderer(context: Context) {
             drawBase(canvas, source, packScale, hasBack = true)
             return
         }
-        val drawnSize = (iconSizePx * LEGACY_SHAPE_FILL).roundToInt()
+        val drawnSize = (iconSizePx * (fillScale ?: LEGACY_SHAPE_FILL)).roundToInt()
         val offset = (iconSizePx - drawnSize) / 2
         val oldBounds = Rect(source.bounds)
         try {
