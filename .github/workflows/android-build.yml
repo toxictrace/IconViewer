@@ -20,7 +20,7 @@ jobs:
       - name: Prepare APK artifact
         run: |
           set -euo pipefail
-          APK=app/build/outputs/apk/release/app-release-unsigned.apk
+          APK=app/build/outputs/apk/release/app-release.apk
           test -f "$APK"
           cp "$APK" app-release.apk
       - uses: actions/upload-artifact@v4
