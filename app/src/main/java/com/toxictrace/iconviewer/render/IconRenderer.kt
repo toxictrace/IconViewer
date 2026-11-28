@@ -13,7 +13,8 @@ import android.graphics.RectF
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
-import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.DrawableWrapper
+import android.graphics.drawable.LayerDrawable
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.graphics.get
@@ -855,61 +856,56 @@ class IconRenderer(context: Context) {
     }
 
     private fun drawShapedBase(canvas: Canvas, source: Drawable, packScale: Float, hasBack: Boolean) {
-        // Icon-pack XML resources can wrap an AdaptiveIconDrawable in one or
-        // more InsetDrawables. Drawing that wrapper normally re-applies the
-        // platform's circular mask before the selected shape can clip it.
-        if (containsWrappedAdaptiveIcon(source)) {
+        if (containsAdaptiveIcon(source)) {
             val fraction = if (hasBack) packScale.coerceIn(0.3f, 1f) else LEGACY_SHAPE_FILL
             val drawnSize = (iconSizePx * fraction).roundToInt()
             val offset = (iconSizePx - drawnSize) / 2
-            drawAdaptiveWithoutPlatformMask(
-                canvas,
-                source,
-                Rect(offset, offset, offset + drawnSize, offset + drawnSize)
-            )
-            return
-        }
-        if (source is AdaptiveIconDrawable) {
-            drawAdaptiveLayers(canvas, source, Rect(0, 0, iconSizePx, iconSizePx))
+            val oldBounds = Rect(source.bounds)
+            try {
+                source.setBounds(offset, offset, offset + drawnSize, offset + drawnSize)
+                drawDrawableWithoutAdaptiveMask(canvas, source)
+            } finally {
+                source.bounds = oldBounds
+            }
             return
         }
         if (hasBack) {
             drawBase(canvas, source, packScale, hasBack = true)
             return
         }
-        // Legacy icons rarely fill their canvas; scale up so the shape reads as
-        // a solid tile rather than a masked postage stamp.
         val drawnSize = (iconSizePx * LEGACY_SHAPE_FILL).roundToInt()
         val offset = (iconSizePx - drawnSize) / 2
-        source.setBounds(offset, offset, offset + drawnSize, offset + drawnSize)
-        source.draw(canvas)
+        val oldBounds = Rect(source.bounds)
+        try {
+            source.setBounds(offset, offset, offset + drawnSize, offset + drawnSize)
+            source.draw(canvas)
+        } finally {
+            source.bounds = oldBounds
+        }
     }
 
-    private fun containsWrappedAdaptiveIcon(drawable: Drawable): Boolean =
+    private fun containsAdaptiveIcon(drawable: Drawable): Boolean =
         when (drawable) {
             is AdaptiveIconDrawable -> true
-            is InsetDrawable -> drawable.drawable?.let(::containsWrappedAdaptiveIcon) == true
+            is DrawableWrapper -> drawable.drawable?.let(::containsAdaptiveIcon) == true
+            is LayerDrawable -> (0 until drawable.numberOfLayers).any {
+                containsAdaptiveIcon(drawable.getDrawable(it))
+            }
             else -> false
         }
 
-    private fun drawAdaptiveWithoutPlatformMask(canvas: Canvas, drawable: Drawable, bounds: Rect) {
-        val oldBounds = Rect(drawable.bounds)
-        try {
-            drawable.bounds = bounds
-            when (drawable) {
-                is AdaptiveIconDrawable -> drawAdaptiveLayers(canvas, drawable, Rect(drawable.bounds))
-                is InsetDrawable -> {
-                    val child = drawable.drawable
-                    if (child != null) {
-                        drawAdaptiveWithoutPlatformMask(canvas, child, Rect(child.bounds))
-                    } else {
-                        drawable.draw(canvas)
-                    }
+    private fun drawDrawableWithoutAdaptiveMask(canvas: Canvas, drawable: Drawable) {
+        when (drawable) {
+            is AdaptiveIconDrawable -> drawAdaptiveLayers(canvas, drawable, Rect(drawable.bounds))
+            is DrawableWrapper -> drawable.drawable?.let {
+                drawDrawableWithoutAdaptiveMask(canvas, it)
+            } ?: drawable.draw(canvas)
+            is LayerDrawable -> {
+                for (index in 0 until drawable.numberOfLayers) {
+                    drawDrawableWithoutAdaptiveMask(canvas, drawable.getDrawable(index))
                 }
-                else -> drawable.draw(canvas)
             }
-        } finally {
-            drawable.bounds = oldBounds
+            else -> drawable.draw(canvas)
         }
     }
 
