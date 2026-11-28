@@ -180,22 +180,66 @@ class IconRenderer(context: Context) {
     // whole on a plate of that shape (see legacyLogo). A pack's art, a picked picture
     // and the Original variant don't come here.
     fun renderOwnIcon(source: Drawable, shape: IconShape, customShape: CustomShapeSpec?, glass: IconGlass): Drawable {
-        val reshapes = source !is AdaptiveIconDrawable && reshapeLegacy != ReshapeLegacy.OFF && glass == IconGlass.OFF
+        // Some adaptive icons contain only a background. If that background
+        // is the complete artwork, treat it like a legacy icon for reshaping.
+        val adaptiveBackgroundOnly = source is AdaptiveIconDrawable &&
+            source.foreground == null && source.background != null &&
+            reshapeLegacy != ReshapeLegacy.OFF && glass == IconGlass.OFF
+        val reshapes = (source !is AdaptiveIconDrawable || adaptiveBackgroundOnly) &&
+            reshapeLegacy != ReshapeLegacy.OFF && glass == IconGlass.OFF
         val reshaped = if (reshapes) {
             val size = iconSizePx
-            val picture = createBitmap(size, size)
-            source.setBounds(0, 0, size, size)
-            source.draw(Canvas(picture))
-            val shapePath = shape.pathFor(size.toFloat(), customShape)
-            val mask = shapePath ?: glassPainter.systemMask(AdaptiveIconDrawable(Color.BLACK.toDrawable(), null), size)
-            // Auto with the system shape only resizes, as render does.
-            val plated = shapePath != null || reshapeLegacy == ReshapeLegacy.ON
-            legacyTile(picture, mask) ?: legacyDisc(picture, mask)
-                ?: if (plated) legacyLogo(picture, mask) else null
+            val picture = if (adaptiveBackgroundOnly) {
+                adaptiveBackgroundBitmap(source as AdaptiveIconDrawable)
+            } else {
+                createBitmap(size, size).also { bitmap ->
+                    source.setBounds(0, 0, size, size)
+                    source.draw(Canvas(bitmap))
+                }
+            }
+            if (picture == null) {
+                null
+            } else {
+                val shapePath = shape.pathFor(size.toFloat(), customShape)
+                val mask = shapePath ?: glassPainter.systemMask(
+                    source as? AdaptiveIconDrawable
+                        ?: AdaptiveIconDrawable(Color.BLACK.toDrawable(), null),
+                    size
+                )
+                val plated = shapePath != null || reshapeLegacy == ReshapeLegacy.ON
+                val pixels = IntArray(size * size)
+                picture.getPixels(pixels, 0, size, 0, 0, size, size)
+                val disc = if (adaptiveBackgroundOnly) PictureFrame.disc(pixels, size) else null
+                legacyTile(picture, mask)
+                    ?: if (disc != null) {
+                        val cover = PictureFrame.reach(maskPixels(mask, size), size)
+                        filledMask(picture, disc, mask, cover)
+                    } else {
+                        legacyDisc(picture, mask)
+                    }
+                    ?: if (plated) legacyLogo(picture, mask) else null
+            }
         } else {
             null
         }
         return reshaped ?: render(source, null, shape, customShape, glass)
+    }
+
+    // Render the adaptive background at the platform's layer bleed. This
+    // removes the platform's circular mask while preserving InsetDrawable geometry.
+    private fun adaptiveBackgroundBitmap(source: AdaptiveIconDrawable): Bitmap? {
+        val background = source.background ?: return null
+        val size = iconSizePx
+        val bleed = (size * AdaptiveIconDrawable.getExtraInsetFraction()).roundToInt()
+        val previousBounds = Rect(background.bounds)
+        val bitmap = createBitmap(size, size)
+        try {
+            background.bounds = Rect(-bleed, -bleed, size + bleed, size + bleed)
+            background.draw(Canvas(bitmap))
+        } finally {
+            background.bounds = previousBounds
+        }
+        return bitmap
     }
 
     // A pack's own art. It is finished as the pack made it, so Reshape legacy
