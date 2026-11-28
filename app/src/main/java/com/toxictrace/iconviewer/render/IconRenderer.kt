@@ -13,6 +13,7 @@ import android.graphics.RectF
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.InsetDrawable
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.graphics.get
@@ -212,12 +213,7 @@ class IconRenderer(context: Context) {
                 val disc = if (adaptiveBackgroundOnly) PictureFrame.disc(pixels, size) else null
                 legacyTile(picture, mask)
                     ?: if (disc != null) {
-                        // Keep the adaptive background at its rendered canvas scale.
-                        // Enlarging the disc to the mask's farthest corners crops its artwork.
-                        val discWidth = disc[BakedBacking.RIGHT] - disc[BakedBacking.LEFT] + 1
-                        val discHeight = disc[BakedBacking.BOTTOM] - disc[BakedBacking.TOP] + 1
-                        val cover = maxOf(discWidth, discHeight) / size.toFloat()
-                        filledMask(picture, disc, mask, cover)
+                        adaptiveDiscOnPlate(picture, mask, plated)
                     } else {
                         legacyDisc(picture, mask)
                     }
@@ -229,11 +225,29 @@ class IconRenderer(context: Context) {
         return reshaped ?: render(source, null, shape, customShape, glass)
     }
 
-    // Render the adaptive background at the platform's layer bleed. This
-    // removes the platform's circular mask while preserving InsetDrawable geometry.
+    // Render an inset adaptive background without clipping a circular artwork at the canvas edges.
     private fun adaptiveBackgroundBitmap(source: AdaptiveIconDrawable): Bitmap? {
         val background = source.background ?: return null
         val size = iconSizePx
+
+        // InsetDrawable's XML inset is applied after the adaptive layer bleed.
+        // For a full-canvas circle, that makes the child extend beyond all four bitmap edges.
+        if (background is InsetDrawable) {
+            val content = background.drawable
+            val previousBounds = Rect(content.bounds)
+            val candidate = createBitmap(size, size)
+            try {
+                content.setBounds(0, 0, size, size)
+                content.draw(Canvas(candidate))
+            } finally {
+                content.bounds = previousBounds
+            }
+            val pixels = IntArray(size * size)
+            candidate.getPixels(pixels, 0, size, 0, 0, size, size)
+            if (PictureFrame.disc(pixels, size) != null) return candidate
+            candidate.recycle()
+        }
+
         val bleed = (size * AdaptiveIconDrawable.getExtraInsetFraction()).roundToInt()
         val previousBounds = Rect(background.bounds)
         val bitmap = createBitmap(size, size)
@@ -244,6 +258,17 @@ class IconRenderer(context: Context) {
             background.bounds = previousBounds
         }
         return bitmap
+    }
+
+    // Keep a detected circular image whole. The selected shape becomes its plate,
+    // rather than a clipping mask that cuts the circle's outer edge.
+    private fun adaptiveDiscOnPlate(picture: Bitmap, plate: Path, plated: Boolean): Drawable {
+        if (!plated) return picture.toDrawable(resources)
+        val bitmap = createBitmap(iconSizePx, iconSizePx)
+        val canvas = Canvas(bitmap)
+        canvas.drawPath(plate, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = PLATE_COLOR })
+        canvas.drawBitmap(picture, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        return if (shadow) withShadow(bitmap) else bitmap.toDrawable(resources)
     }
 
     // A pack's own art. It is finished as the pack made it, so Reshape legacy
