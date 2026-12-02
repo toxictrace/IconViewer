@@ -80,8 +80,6 @@ class IconRenderer(context: Context) {
     var glass: IconGlass = IconGlass.OFF
     private val glassPainter = GlassPainter()
 
-    var normalizeSize: Boolean = false
-
     fun diagnosticConfiguration(): String = buildString {
         appendLine("[SUPERNOVA RENDERER CONFIGURATION]")
         appendLine("Renderer class: ${javaClass.name}")
