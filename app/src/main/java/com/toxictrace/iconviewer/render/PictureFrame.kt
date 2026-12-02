@@ -1,6 +1,6 @@
 package com.toxictrace.iconviewer.render
 
-import com.toxictrace.iconviewer.render.Pixels.alpha
+import com.supernova.launcher.data.Pixels.alpha
 import kotlin.math.sqrt
 
 // A picture an app made for its shortcut - a contact's photo, cut round or
@@ -37,14 +37,19 @@ internal object PictureFrame {
     // The box round a legacy icon that is a round tile of its own (a web
     // app's, a round launcher icon): a solid disc as big as a tile, clear
     // outside its circle. Null for anything else, a square tile included.
-    fun disc(pixels: IntArray, size: Int): IntArray? =
+    // The outer silhouette of a circular icon, even when its logo has
+    // transparent holes. Used when a selected shape must replace its round
+    // backing rather than preserve it as a glyph.
+    fun discOutline(pixels: IntArray, size: Int): IntArray? =
         BakedBacking.contentBounds(pixels, size)?.takeIf { box ->
             val width = box[BakedBacking.RIGHT] - box[BakedBacking.LEFT] + 1
             val height = box[BakedBacking.BOTTOM] - box[BakedBacking.TOP] + 1
             maxOf(width, height) * TILE_ASPECT <= minOf(width, height) &&
-                minOf(width, height) >= size * TILE_SPAN && discSolid(pixels, size, box) &&
-                outsideClear(pixels, size, box)
+                minOf(width, height) >= size * TILE_SPAN && outsideClear(pixels, size, box)
         }
+
+    fun disc(pixels: IntArray, size: Int): IntArray? =
+        discOutline(pixels, size)?.takeIf { discSolid(pixels, size, it) }
 
     // Whether the box's corners, outside the disc it encloses, are clear
     // but for an edge's antialiasing.
@@ -107,6 +112,68 @@ internal object PictureFrame {
         val bottom = box[BakedBacking.BOTTOM] - inset
         return listOf(left to top, right to top, left to bottom, right to bottom)
             .all { (x, y) -> alpha(pixels[y * size + x]) >= SOLID_ALPHA }
+    }
+
+    // The uniform scale that makes the source silhouette cover the mask.
+    // Compare both silhouettes' convex support in every direction. A single
+    // farthest-radius comparison incorrectly shrinks squares to about 71%.
+    fun maskCover(source: IntArray, mask: IntArray, size: Int, box: IntArray): Float {
+        val left = box[BakedBacking.LEFT]
+        val top = box[BakedBacking.TOP]
+        val right = box[BakedBacking.RIGHT]
+        val bottom = box[BakedBacking.BOTTOM]
+        val centreX = (left + right + 1) / 2f
+        val centreY = (top + bottom + 1) / 2f
+
+        val sourceX = FloatArray(source.size)
+        val sourceY = FloatArray(source.size)
+        var sourceCount = 0
+        for (index in source.indices) {
+            if (alpha(source[index]) < SOLID_ALPHA) continue
+            sourceX[sourceCount] = index % size + 0.5f - centreX
+            sourceY[sourceCount] = index / size + 0.5f - centreY
+            sourceCount++
+        }
+
+        val maskX = FloatArray(mask.size)
+        val maskY = FloatArray(mask.size)
+        val maskCentre = size / 2f
+        var maskCount = 0
+        for (index in mask.indices) {
+            if (alpha(mask[index]) < SOLID_ALPHA) continue
+            maskX[maskCount] = index % size + 0.5f - maskCentre
+            maskY[maskCount] = index / size + 0.5f - maskCentre
+            maskCount++
+        }
+        if (sourceCount == 0 || maskCount == 0) return 1f
+
+        var scale = 1f
+        for (degree in 0 until 180) {
+            val angle = Math.PI.toFloat() * degree / 180f
+            val dx = kotlin.math.cos(angle)
+            val dy = kotlin.math.sin(angle)
+            var sourceMax = Float.NEGATIVE_INFINITY
+            var sourceMin = Float.POSITIVE_INFINITY
+            var maskMax = Float.NEGATIVE_INFINITY
+            var maskMin = Float.POSITIVE_INFINITY
+
+            for (index in 0 until sourceCount) {
+                val projection = sourceX[index] * dx + sourceY[index] * dy
+                sourceMax = maxOf(sourceMax, projection)
+                sourceMin = minOf(sourceMin, projection)
+            }
+            for (index in 0 until maskCount) {
+                val projection = maskX[index] * dx + maskY[index] * dy
+                maskMax = maxOf(maskMax, projection)
+                maskMin = minOf(maskMin, projection)
+            }
+
+            if (sourceMax > 0f) scale = maxOf(scale, maskMax / sourceMax)
+            if (sourceMin < 0f) scale = maxOf(scale, maskMin / sourceMin)
+        }
+
+        val boxSize = maxOf(right - left + 1, bottom - top + 1)
+        return scale * boxSize / size
     }
 
     // How far the box's solid pixels reach from its centre, in half its longer

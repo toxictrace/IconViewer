@@ -1,16 +1,16 @@
 package com.toxictrace.iconviewer.render
 
-import com.toxictrace.iconviewer.render.Pixels.ALPHA_SHIFT
-import com.toxictrace.iconviewer.render.Pixels.GREEN_SHIFT
-import com.toxictrace.iconviewer.render.Pixels.RED_SHIFT
-import com.toxictrace.iconviewer.render.Pixels.RGB_MASK
-import com.toxictrace.iconviewer.render.Pixels.SHIFTS
-import com.toxictrace.iconviewer.render.Pixels.alpha
-import com.toxictrace.iconviewer.render.Pixels.channel
-import com.toxictrace.iconviewer.render.Pixels.distance
-import com.toxictrace.iconviewer.render.Pixels.near
-import com.toxictrace.iconviewer.render.Pixels.neighbours
-import com.toxictrace.iconviewer.render.Pixels.rgb
+import com.supernova.launcher.data.Pixels.ALPHA_SHIFT
+import com.supernova.launcher.data.Pixels.GREEN_SHIFT
+import com.supernova.launcher.data.Pixels.RED_SHIFT
+import com.supernova.launcher.data.Pixels.RGB_MASK
+import com.supernova.launcher.data.Pixels.SHIFTS
+import com.supernova.launcher.data.Pixels.alpha
+import com.supernova.launcher.data.Pixels.channel
+import com.supernova.launcher.data.Pixels.distance
+import com.supernova.launcher.data.Pixels.near
+import com.supernova.launcher.data.Pixels.neighbours
+import com.supernova.launcher.data.Pixels.rgb
 
 // An icon's backing - the tile behind its logo - found in its pixels, so
 // glass can stand in for it. clear() takes a picture's backing from its edge
