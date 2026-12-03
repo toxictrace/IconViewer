@@ -1000,18 +1000,8 @@ class IconRenderer(context: Context) {
                 drawBase(canvas, source, scale, hasBack = back != null, preservePackIcon = preservePackIcon)
             }
 
-            decoration?.mask?.let { mask ->
-                val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
-                }
-                val maskBitmap = drawableToBitmap(mask)
-                canvas.drawBitmap(
-                    maskBitmap,
-                    null,
-                    android.graphics.Rect(0, 0, iconSizePx, iconSizePx),
-                    maskPaint
-                )
-            }
+            // Diagnostic test: icon-pack decoration.mask is intentionally not applied.
+            // This isolates clipping caused by the pack mask from the selected shape.
 
             decoration?.upon?.let { upon ->
                 upon.setBounds(0, 0, iconSizePx, iconSizePx)
