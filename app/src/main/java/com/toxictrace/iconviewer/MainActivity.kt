@@ -314,7 +314,7 @@ private fun inspect(
                     shape = form,
                     customShape = custom,
                     glass = selectedGlass,
-                    preservePackIcon = true
+                    fillPackArtworkToShape = true
                 )
                 // Missing themed icons use the pack background and a circular system icon.
                 else -> engine.renderPackIcon(
