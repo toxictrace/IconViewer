@@ -56,8 +56,8 @@ class IconRenderer(context: Context) {
         val size = iconSizePx
         val output = createBitmap(size, size)
         val canvas = Canvas(output)
-        val selectedMask = shape.pathFor(size.toFloat(), customShape)
-            ?: if (containsAdaptiveIcon(source)) adaptiveMask(source, size) else null
+        val selectedMask: Path = shape.pathFor(size.toFloat(), customShape)
+            ?: (if (containsAdaptiveIcon(source)) adaptiveMask(source, size) else null)
             ?: defaultSystemMask(size)
         val back = decoration?.backs?.firstOrNull()?.drawable
         val scale = decoration?.scale?.takeIf { it > 0f } ?: 1f
