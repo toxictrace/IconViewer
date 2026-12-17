@@ -1245,9 +1245,15 @@ class IconRenderer(context: Context) {
         val testCanvas = Canvas(testBitmap)
         val shapePixels = IntArray(size * size)
         val backPixels = IntArray(size * size)
+        val sourcePixels = IntArray(back.width * back.height)
         shapeBitmap.getPixels(shapePixels, 0, size, 0, 0, size, size)
+        back.getPixels(sourcePixels, 0, back.width, 0, 0, back.width, back.height)
+
+        // Transparent and weakly covered edge pixels must not count as a filled iconback.
+        val maxAlpha = sourcePixels.maxOfOrNull(Color::alpha) ?: 0
+        val minimumCoverage = (maxAlpha * 0.94f).roundToInt().coerceAtLeast(8)
         var scale = 1f
-        while (scale <= 3f) {
+        while (scale <= 4f) {
             testBitmap.eraseColor(Color.TRANSPARENT)
             val drawnSize = size * scale
             val offset = (size - drawnSize) / 2f
@@ -1260,7 +1266,9 @@ class IconRenderer(context: Context) {
             testBitmap.getPixels(backPixels, 0, size, 0, 0, size, size)
             var covered = true
             for (index in shapePixels.indices) {
-                if (Color.alpha(shapePixels[index]) > 8 && Color.alpha(backPixels[index]) < 8) {
+                if (Color.alpha(shapePixels[index]) > 8 &&
+                    Color.alpha(backPixels[index]) < minimumCoverage
+                ) {
                     covered = false
                     break
                 }
@@ -1270,11 +1278,11 @@ class IconRenderer(context: Context) {
                 testBitmap.recycle()
                 return scale
             }
-            scale += 0.05f
+            scale += 0.025f
         }
         shapeBitmap.recycle()
         testBitmap.recycle()
-        return 3f
+        return 4f
     }
 
     // A neutral plate - rounded, or cut to a chosen shape - with the icon
