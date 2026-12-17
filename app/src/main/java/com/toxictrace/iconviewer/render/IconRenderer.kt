@@ -57,7 +57,8 @@ class IconRenderer(context: Context) {
         val output = createBitmap(size, size)
         val canvas = Canvas(output)
         val selectedMask = shape.pathFor(size.toFloat(), customShape)
-            ?: if (containsAdaptiveIcon(source)) adaptiveMask(source, size) else defaultSystemMask(size)
+            ?: if (containsAdaptiveIcon(source)) adaptiveMask(source, size) else null
+            ?: defaultSystemMask(size)
         val back = decoration?.backs?.firstOrNull()?.drawable
         val scale = decoration?.scale?.takeIf { it > 0f } ?: 1f
         val sourceBounds = captureBounds(source)
@@ -163,8 +164,8 @@ class IconRenderer(context: Context) {
             }
 
             // Preserve the existing IconMask alpha-cutout convention.
-            decoration.mask?.let { applyPackCutout(canvas, it, size) }
-            decoration.upon?.let { drawAtFullBounds(canvas, it, size) }
+            decoration?.mask?.let { applyPackCutout(canvas, it, size) }
+            decoration?.upon?.let { drawAtFullBounds(canvas, it, size) }
         } finally {
             sourceBitmap.recycle()
         }
