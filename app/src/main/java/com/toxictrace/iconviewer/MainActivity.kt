@@ -121,7 +121,7 @@ private fun IconViewer() {
                             val themed = repository?.themedIcon(app.packageName, app.className)
                             val output = when {
                                 repository == null -> renderer.renderOwnIcon(source, shape, custom, glass)
-                                themed != null -> renderer.render(themed, null, shape, custom, glass, fillPackArtworkToShape = true)
+                                themed != null -> renderer.render(themed, null, shape, custom, glass, fillPackArtworkToShape = true, preservePackIcon = true)
                                 else -> renderer.renderPackIcon(source, repository.decoration(app.packageName + "/" + app.className), shape, custom, glass)
                             }
                             IconRenderer.bitmapOf(output) ?: drawableBitmap(output)
@@ -510,7 +510,8 @@ private fun inspect(
                     shape = form,
                     customShape = custom,
                     glass = selectedGlass,
-                    fillPackArtworkToShape = true
+                    fillPackArtworkToShape = true,
+                    preservePackIcon = true
                 )
                 // Missing themed icons use the pack background and a circular system icon.
                 else -> engine.renderPackIcon(
