@@ -182,7 +182,7 @@ private fun IconViewer() {
                     FilterChip(selected = allMode, onClick = { allMode = true }, label = { Text("Все") })
                     FilterChip(selected = !allMode, onClick = { allMode = false }, label = { Text("Выборочная диагностика") })
                     Spacer(Modifier.weight(1f))
-                    Text("${visibleAppCount(apps, search)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${apps.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 OutlinedTextField(
                     value = search,
@@ -217,7 +217,7 @@ private fun IconViewer() {
                         Card(
                             modifier = Modifier.fillMaxWidth().clickable { selected = app },
                             shape = MaterialTheme.shapes.large,
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                         ) {
                             Column(
                                 Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 10.dp),
