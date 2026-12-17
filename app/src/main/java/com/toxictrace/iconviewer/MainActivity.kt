@@ -915,21 +915,43 @@ private fun describeBitmapPixels(
 
 private fun splitDiagnosticReport(report: String): List<ReportSection> {
     val sections = mutableListOf<ReportSection>()
+    val maxPartLength = 2400
     var title = "Основные сведения"
     var body = StringBuilder()
+
     fun addSection() {
-        val value = body.toString().trim()
-        if (value.isNotEmpty()) sections += ReportSection(title, value)
+        val lines = body.toString().trim().lines()
+        if (lines.isEmpty()) {
+            body = StringBuilder()
+            return
+        }
+
+        val parts = mutableListOf<String>()
+        var part = StringBuilder()
+        lines.forEach { line ->
+            val addedLength = line.length + if (part.isEmpty()) 0 else 1
+            if (part.isNotEmpty() && part.length + addedLength > maxPartLength) {
+                parts += part.toString().trim()
+                part = StringBuilder()
+            }
+            if (part.isNotEmpty()) part.appendLine()
+            part.append(line)
+        }
+        if (part.isNotEmpty()) parts += part.toString().trim()
+
+        parts.forEachIndexed { index, content ->
+            val partTitle = if (parts.size == 1) title else "$title · часть ${index + 1}/${parts.size}"
+            sections += ReportSection(partTitle, content)
+        }
         body = StringBuilder()
     }
+
     report.lineSequence().forEach { line ->
         if (line.matches(Regex("""^\[[A-Z0-9 /_()\-]+\]$"""))) {
             addSection()
             title = line.removePrefix("[").removeSuffix("]")
-            body.appendLine(line)
-        } else {
-            body.appendLine(line)
         }
+        body.appendLine(line)
     }
     addSection()
     return sections
