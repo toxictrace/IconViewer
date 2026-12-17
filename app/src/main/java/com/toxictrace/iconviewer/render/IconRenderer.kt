@@ -557,8 +557,7 @@ class IconRenderer(context: Context) {
         when (drawable) {
             is AdaptiveIconDrawable -> {
                 drawable.background?.let { captureSystemDrawableBounds(it, output) }
-                drawable.foreground?.let { captureSystemDrawableBounds(it, output) }
-            }
+                drawable.foreground?.let { captureSystemDrawableBounds(it, output) }            }
             is DrawableWrapper -> drawable.drawable?.let { captureSystemDrawableBounds(it, output) }
             is LayerDrawable -> {
                 for (index in 0 until drawable.numberOfLayers) {
@@ -1117,8 +1116,7 @@ class IconRenderer(context: Context) {
             floatArrayOf(
                 red * 0.213f, red * 0.715f, red * 0.072f, 0f, 0f,
                 green * 0.213f, green * 0.715f, green * 0.072f, 0f, 0f,
-                blue * 0.213f, blue * 0.715f, blue * 0.072f, 0f, 0f,
-                0f, 0f, 0f, 1f, 0f
+                blue * 0.213f, blue * 0.715f, blue * 0.072f, 0f, 0f,                0f, 0f, 0f, 1f, 0f
             )
         )
         val output = createBitmap(bitmap.width, bitmap.height)
@@ -1264,7 +1262,7 @@ class IconRenderer(context: Context) {
             darkFramePixels >= size * size / 100 &&
             darkFramePixels <= size * size * 40 / 100
         sourceBitmap.recycle()
-        if (transparentPixels == 0 && !hasDarkFrame) return 1f
+        if (!hasDarkFrame) return 1f
 
         val shapeBitmap = createBitmap(size, size)
         Canvas(shapeBitmap).drawPath(shape, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
