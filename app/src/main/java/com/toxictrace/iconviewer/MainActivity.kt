@@ -93,7 +93,7 @@ private fun IconViewer() {
     val custom = remember(radii, cuts) { CustomShapeSpec(radii, cuts).sanitized() }
 
     LaunchedEffect(Unit) {
-        val loaded = withContext(Dispatchers.IO) { loadApps(context) to IconPackRepository(context).availablePacks() }
+        val loaded = withContext(Dispatchers.IO) { loadApps(context) to com.toxictrace.iconviewer.render.IconPackRepository(context).availablePacks() }
         apps = loaded.first
         packs = loaded.second
     }
@@ -105,7 +105,7 @@ private fun IconViewer() {
             val result = withContext(Dispatchers.Default) {
                 runCatching {
                     val pm = context.packageManager
-                    val repository = selectedPack?.let { IconPackRepository(context).also { pack -> pack.load(it.packageName) } }
+                    val repository = selectedPack?.let { com.toxictrace.iconviewer.render.IconPackRepository(context).also { pack -> pack.load(it.packageName) } }
                     val renderer = IconRenderer(context).apply { reshapeLegacy = reshape; this.glass = glass; this.shadow = shadow }
                     apps.map { app ->
                         val bitmap = runCatching {
@@ -356,7 +356,7 @@ private fun inspect(
     val glass = glassModes.map { Preview(it.name, "Legacy: ${selectedLegacy.name}", render(selectedShape, selectedLegacy, it)) }
 
     val packRepository = packPackage?.let { packageName ->
-        IconPackRepository(context).also { it.load(packageName) }
+        com.toxictrace.iconviewer.render.IconPackRepository(context).also { it.load(packageName) }
     }
     val packComponent = "${app.packageName}/${app.className}"
     val packSourceDrawable = packRepository?.themedIcon(app.packageName, app.className)
