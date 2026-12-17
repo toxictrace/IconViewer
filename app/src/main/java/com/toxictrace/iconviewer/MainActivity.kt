@@ -40,6 +40,7 @@ import kotlin.math.min
 
 data class AppRow(val label: String, val packageName: String, val info: ApplicationInfo, val className: String)
 data class Preview(val title: String, val note: String, val bitmap: Bitmap)
+data class ReportSection(val title: String, val content: String)
 data class Inspection(val shapes: List<Preview>, val legacy: List<Preview>, val glass: List<Preview>, val adaptive: List<Preview>, val packPreviews: List<Preview>, val packSourcePreview: Preview?, val packStatus: String?, val report: String)
 
 private val iconShapes = IconShape.entries
@@ -94,6 +95,8 @@ private fun IconViewer() {
     var allLoading by remember { mutableStateOf(false) }
     var allError by remember { mutableStateOf<String?>(null) }
     var showSettings by remember { mutableStateOf(false) }
+    var showReportDialog by remember { mutableStateOf(false) }
+    var selectedReportSections by remember { mutableStateOf<Set<Int>>(emptySet()) }
     val custom = remember(radii, cuts) { CustomShapeSpec(radii, cuts).sanitized() }
 
     LaunchedEffect(Unit) {
@@ -167,7 +170,7 @@ private fun IconViewer() {
                 if (selected != null) TextButton(onClick = { selected = null }) { Text("Назад") }
             },
             actions = {
-                inspection?.let { TextButton(onClick = { copyText(context, it.report) }) { Text("Отчёт") } }
+                inspection?.let { TextButton(onClick = { selectedReportSections = emptySet(); showReportDialog = true }) { Text("Отчёт") } }
                 TextButton(onClick = { showSettings = true }) { Text("Настройки") }
             }
         )
@@ -281,6 +284,78 @@ private fun IconViewer() {
                 }
             }
         }
+    }
+    if (showReportDialog) {
+        val reportSections = inspection?.let { splitDiagnosticReport(it.report) }.orEmpty()
+        AlertDialog(
+            onDismissRequest = { showReportDialog = false },
+            title = { Text("Состав отчёта") },
+            text = {
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        "Выберите разделы для копирования.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    reportSections.forEachIndexed { index, section ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                selectedReportSections = if (index in selectedReportSections) {
+                                    selectedReportSections - index
+                                } else {
+                                    selectedReportSections + index
+                                }
+                            }.padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = index in selectedReportSections,
+                                onCheckedChange = { checked ->
+                                    selectedReportSections = if (checked) selectedReportSections + index
+                                    else selectedReportSections - index
+                                }
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(section.title, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    "${section.content.length} символов",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = selectedReportSections.isNotEmpty(),
+                    onClick = {
+                        val selectedReport = reportSections.mapIndexedNotNull { index, section ->
+                            section.content.takeIf { index in selectedReportSections }
+                        }.joinToString("\n")
+                        copyText(context, selectedReport)
+                        showReportDialog = false
+                    }
+                ) { Text("Копировать (${selectedReportSections.size})") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { selectedReportSections = reportSections.indices.toSet() }) {
+                        Text("Все")
+                    }
+                    TextButton(onClick = { selectedReportSections = emptySet() }) {
+                        Text("Сбросить")
+                    }
+                    TextButton(onClick = { showReportDialog = false }) {
+                        Text("Закрыть")
+                    }
+                }
+            }
+        )
     }
     if (showSettings) {
         ModalBottomSheet(
@@ -610,6 +685,28 @@ private fun describePackDrawable(drawable: Drawable, depth: Int = 0): String = b
             }
         }
     }
+}
+
+private fun splitDiagnosticReport(report: String): List<ReportSection> {
+    val sections = mutableListOf<ReportSection>()
+    var title = "Основные сведения"
+    var body = StringBuilder()
+    fun addSection() {
+        val value = body.toString().trim()
+        if (value.isNotEmpty()) sections += ReportSection(title, value)
+        body = StringBuilder()
+    }
+    report.lineSequence().forEach { line ->
+        if (line.matches(Regex("""^\[[A-Z0-9 /_()\-]+\]$"""))) {
+            addSection()
+            title = line.removePrefix("[").removeSuffix("]")
+            body.appendLine(line)
+        } else {
+            body.appendLine(line)
+        }
+    }
+    addSection()
+    return sections
 }
 
 private fun copyText(context: Context, value: String) {
