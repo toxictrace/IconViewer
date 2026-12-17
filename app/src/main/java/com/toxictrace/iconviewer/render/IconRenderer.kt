@@ -243,16 +243,14 @@ class IconRenderer(context: Context) {
                 back.bounds = oldBounds
             }
 
-            val coverScale = if (usesPackMask) 1f else iconBackCoverScale(backBitmap, platePath, size)
-            val drawnSize = size * coverScale
-            val offset = (size - drawnSize) / 2f
             canvas.save()
             canvas.clipPath(platePath)
-            // Preserve the pack background's own colours and surface details.
+            // IconBack already occupies the complete icon frame.
+            // Scale 1.0 preserves its full artwork; the selected shape clips only its exterior.
             canvas.drawBitmap(
                 backBitmap,
                 null,
-                RectF(offset, offset, offset + drawnSize, offset + drawnSize),
+                RectF(0f, 0f, size.toFloat(), size.toFloat()),
                 Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             )
             canvas.restore()
@@ -970,13 +968,12 @@ class IconRenderer(context: Context) {
                     } finally {
                         iconBack.bounds = oldBounds
                     }
-                    val coverScale = iconBackCoverScale(backBitmap, shapePath, iconSizePx)
-                    val drawnSize = iconSizePx * coverScale
-                    val offset = (iconSizePx - drawnSize) / 2f
+                    // IconBack is drawn at its native square frame.
+                    // The selected shape clips the exterior without enlarging or cropping the background.
                     canvas.drawBitmap(
                         backBitmap,
                         null,
-                        RectF(offset, offset, offset + drawnSize, offset + drawnSize),
+                        RectF(0f, 0f, iconSizePx.toFloat(), iconSizePx.toFloat()),
                         Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
                     )
                     backBitmap.recycle()
@@ -1289,48 +1286,6 @@ class IconRenderer(context: Context) {
             if (covers(middle)) high = middle else low = middle
         }
         return high
-    }
-
-    private fun iconBackCoverScale(back: Bitmap, shape: Path, size: Int): Float {
-        val shapeBitmap = createBitmap(size, size)
-        Canvas(shapeBitmap).drawPath(
-            shape,
-            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-        )
-        val testBitmap = createBitmap(size, size)
-        val testCanvas = Canvas(testBitmap)
-        val shapePixels = IntArray(size * size)
-        val backPixels = IntArray(size * size)
-        shapeBitmap.getPixels(shapePixels, 0, size, 0, 0, size, size)
-        var scale = 1f
-        while (scale <= 3f) {
-            testBitmap.eraseColor(Color.TRANSPARENT)
-            val drawnSize = size * scale
-            val offset = (size - drawnSize) / 2f
-            testCanvas.drawBitmap(
-                back,
-                null,
-                RectF(offset, offset, offset + drawnSize, offset + drawnSize),
-                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-            )
-            testBitmap.getPixels(backPixels, 0, size, 0, 0, size, size)
-            var covered = true
-            for (index in shapePixels.indices) {
-                if (Color.alpha(shapePixels[index]) > 8 && Color.alpha(backPixels[index]) < 8) {
-                    covered = false
-                    break
-                }
-            }
-            if (covered) {
-                shapeBitmap.recycle()
-                testBitmap.recycle()
-                return scale
-            }
-            scale += 0.05f
-        }
-        shapeBitmap.recycle()
-        testBitmap.recycle()
-        return 3f
     }
 
     // A neutral plate - rounded, or cut to a chosen shape - with the icon
