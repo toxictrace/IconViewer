@@ -146,8 +146,14 @@ class IconRenderer(context: Context) {
             } finally {
                 systemPackBack.bounds = oldBackBounds
             }
-            // Keep the pack's original colours, gradients, relief and texture.
+            // Apply the platform icon silhouette to the complete pack background.
+            // Square icon packs must not bypass the selected SYSTEM mask.
+            val systemShapePath =
+                glassPainter.systemMask(AdaptiveIconDrawable(Color.BLACK.toDrawable(), null), size)
+            canvas.save()
+            canvas.clipPath(systemShapePath)
             canvas.drawBitmap(backBitmap, 0f, 0f, null)
+            canvas.restore()
             backBitmap.recycle()
 
             val packScale = decoration?.scale?.takeIf { it > 0f } ?: 1f
@@ -177,15 +183,18 @@ class IconRenderer(context: Context) {
 
             decoration?.upon?.let { upon ->
                 val oldUponBounds = Rect(upon.bounds)
+                canvas.save()
+                canvas.clipPath(systemShapePath)
                 try {
                     upon.setBounds(0, 0, size, size)
                     upon.draw(canvas)
                 } finally {
                     upon.bounds = oldUponBounds
+                    canvas.restore()
                 }
             }
 
-            return if (shadow) withShadow(output) else output.toDrawable(resources)
+            return if (shadow) withShadow(output, systemShapePath) else output.toDrawable(resources)
         }
 
         // Render the app artwork without Android's adaptive mask.
