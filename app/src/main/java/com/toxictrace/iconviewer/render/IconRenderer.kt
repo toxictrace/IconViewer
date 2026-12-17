@@ -149,9 +149,11 @@ class IconRenderer(context: Context) {
             // Fill the complete plate first so the preview background never leaks through.
             canvas.drawColor(plateColor)
             val tintedBack = tintIconBack(backBitmap, plateColor)
-            canvas.drawBitmap(tintedBack, 0f, 0f, null)
+            val opaqueBack = extendIconBackEdges(tintedBack)
+            canvas.drawBitmap(opaqueBack, 0f, 0f, null)
             backBitmap.recycle()
             tintedBack.recycle()
+            opaqueBack.recycle()
 
             val packScale = decoration.scale.takeIf { it > 0f } ?: 1f
             val systemForegroundPath =
@@ -252,8 +254,9 @@ class IconRenderer(context: Context) {
             canvas.save()
             canvas.clipPath(platePath)
             val tintedBack = tintIconBack(backBitmap, plateColor)
+            val opaqueBack = extendIconBackEdges(tintedBack)
             canvas.drawBitmap(
-                tintedBack,
+                opaqueBack,
                 null,
                 RectF(offset, offset, offset + drawnSize, offset + drawnSize),
                 Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
@@ -262,6 +265,7 @@ class IconRenderer(context: Context) {
             )
             canvas.restore()
             tintedBack.recycle()
+            opaqueBack.recycle()
             backBitmap.recycle()
         }
 
@@ -1040,6 +1044,60 @@ class IconRenderer(context: Context) {
             return glassMask
         } finally {
             canvas.restoreToCount(save)
+        }
+    }
+
+
+    // Extend iconback edge colours through transparent pixels.
+    // This prevents the dark plate from appearing as gaps around pack backgrounds.
+    private fun extendIconBackEdges(bitmap: Bitmap): Bitmap {
+        val width = bitmap.width
+        val height = bitmap.height
+        val count = width * height
+        val pixels = IntArray(count)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        val nearest = IntArray(count) { -1 }
+        val queue = IntArray(count)
+        var head = 0
+        var tail = 0
+
+        for (index in pixels.indices) {
+            if (Color.alpha(pixels[index]) >= 250) {
+                nearest[index] = index
+                queue[tail++] = index
+            }
+        }
+        if (tail == 0) return bitmap.copy(Bitmap.Config.ARGB_8888, true)
+
+        while (head < tail) {
+            val index = queue[head++]
+            val x = index % width
+            val y = index / width
+            val source = nearest[index]
+            if (x > 0) {
+                val next = index - 1
+                if (nearest[next] == -1) { nearest[next] = source; queue[tail++] = next }
+            }
+            if (x + 1 < width) {
+                val next = index + 1
+                if (nearest[next] == -1) { nearest[next] = source; queue[tail++] = next }
+            }
+            if (y > 0) {
+                val next = index - width
+                if (nearest[next] == -1) { nearest[next] = source; queue[tail++] = next }
+            }
+            if (y + 1 < height) {
+                val next = index + width
+                if (nearest[next] == -1) { nearest[next] = source; queue[tail++] = next }
+            }
+        }
+
+        for (index in pixels.indices) {
+            val source = nearest[index]
+            if (source >= 0) pixels[index] = pixels[source] or (0xFF shl 24)
+        }
+        return createBitmap(width, height).also {
+            it.setPixels(pixels, 0, width, 0, 0, width, height)
         }
     }
 
