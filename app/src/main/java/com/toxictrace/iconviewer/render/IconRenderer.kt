@@ -123,8 +123,8 @@ class IconRenderer(context: Context) {
 
         // Missing SYSTEM pack entries reuse the existing System variant renderer.
         // Render the app as a standalone circle, then place that finished icon over iconback.
-        val systemPackBack = decoration?.backs?.firstOrNull()?.drawable
-        if (shape == IconShape.SYSTEM && systemPackBack != null) {
+        val packBacks = decoration?.backs.orEmpty()
+        if (shape == IconShape.SYSTEM && packBacks.isNotEmpty()) {
             val output = createBitmap(size, size)
             val canvas = Canvas(output)
 
@@ -136,6 +136,8 @@ class IconRenderer(context: Context) {
             } finally {
                 source.bounds = oldSourceBounds
             }
+            val plateColor = legacyPlateColor(sourceBitmap)
+            val systemPackBack = selectIconBack(packBacks, plateColor) ?: packBacks.first().drawable
             val backBitmap = createBitmap(size, size)
             val oldBackBounds = Rect(systemPackBack.bounds)
             try {
@@ -144,10 +146,9 @@ class IconRenderer(context: Context) {
             } finally {
                 systemPackBack.bounds = oldBackBounds
             }
-            val tintedBack = tintIconBack(backBitmap, legacyPlateColor(sourceBitmap))
-            canvas.drawBitmap(tintedBack, 0f, 0f, null)
+            // Keep the pack's original colours, gradients, relief and texture.
+            canvas.drawBitmap(backBitmap, 0f, 0f, null)
             backBitmap.recycle()
-            tintedBack.recycle()
 
             val packScale = decoration.scale.takeIf { it > 0f } ?: 1f
             val systemForegroundPath =
@@ -200,6 +201,7 @@ class IconRenderer(context: Context) {
         }
 
         val plateColor = legacyPlateColor(sourceBitmap)
+        val selectedPackBack = selectIconBack(decoration?.backs.orEmpty(), plateColor)
         // SYSTEM follows the active pack's iconmask when one is supplied.
         // Its inverse alpha is applied to the complete generated composition below.
         val packMask = decoration?.mask?.takeIf { shape == IconShape.SYSTEM }
@@ -223,7 +225,7 @@ class IconRenderer(context: Context) {
 
         // With a pack mask, SYSTEM must use the pack's own background composition.
         // Other shapes keep the generated icon's existing dominant-color plate.
-        val hasPackBack = decoration?.backs?.firstOrNull()?.drawable != null
+        val hasPackBack = selectedPackBack != null
         if (!usesPackMask && !hasPackBack) {
             canvas.drawPath(
                 platePath,
@@ -231,7 +233,7 @@ class IconRenderer(context: Context) {
             )
         }
 
-        decoration?.backs?.firstOrNull()?.drawable?.let { back ->
+        selectedPackBack?.let { back ->
             val backBitmap = createBitmap(size, size)
             val oldBounds = Rect(back.bounds)
             try {
@@ -246,17 +248,14 @@ class IconRenderer(context: Context) {
             val offset = (size - drawnSize) / 2f
             canvas.save()
             canvas.clipPath(platePath)
-            val tintedBack = tintIconBack(backBitmap, plateColor)
+            // Preserve the pack background's own colours and surface details.
             canvas.drawBitmap(
-                tintedBack,
+                backBitmap,
                 null,
                 RectF(offset, offset, offset + drawnSize, offset + drawnSize),
-                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-                    alpha = 255
-                }
+                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             )
             canvas.restore()
-            tintedBack.recycle()
             backBitmap.recycle()
         }
 
@@ -1106,25 +1105,22 @@ class IconRenderer(context: Context) {
             ?: dominantColor(includeNearWhite = true)
             ?: PLATE_COLOR
     }
-    // Recolour a pack background through its grayscale luminance.
-    // Alpha, texture, gradients and other background effects remain intact.
-    private fun tintIconBack(bitmap: Bitmap, tintColor: Int): Bitmap {
-        val red = Color.red(tintColor) / 255f
-        val green = Color.green(tintColor) / 255f
-        val blue = Color.blue(tintColor) / 255f
-        val matrix = android.graphics.ColorMatrix(
-            floatArrayOf(
-                red * 0.213f, red * 0.715f, red * 0.072f, 0f, 0f,
-                green * 0.213f, green * 0.715f, green * 0.072f, 0f, 0f,
-                blue * 0.213f, blue * 0.715f, blue * 0.072f, 0f, 0f,                0f, 0f, 0f, 1f, 0f
-            )
-        )
-        val output = createBitmap(bitmap.width, bitmap.height)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-            colorFilter = android.graphics.ColorMatrixColorFilter(matrix)
-        }
-        Canvas(output).drawBitmap(bitmap, 0f, 0f, paint)
-        return output
+    // Choose the pack plate whose own colour is closest to the app artwork.
+    // The plate itself is drawn unchanged, preserving its palette and relief.
+    private fun selectIconBack(backs: List<IconPackBack>, targetColor: Int): Drawable? =
+        backs.minByOrNull { back ->
+            back.color?.let { iconBackColorDistance(it, targetColor) } ?: Long.MAX_VALUE
+        }?.drawable
+
+    // Red-mean RGB distance gives a better match than treating all channels equally.
+    private fun iconBackColorDistance(first: Int, second: Int): Long {
+        val redMean = (Color.red(first) + Color.red(second)) / 2
+        val red = Color.red(first) - Color.red(second)
+        val green = Color.green(first) - Color.green(second)
+        val blue = Color.blue(first) - Color.blue(second)
+        return (((512 + redMean) * red * red) shr 8).toLong() +
+            4L * green * green +
+            (((767 - redMean) * blue * blue) shr 8).toLong()
     }
 
     private fun largestInscribedCircleFraction(shape: Path, size: Int): Float {
