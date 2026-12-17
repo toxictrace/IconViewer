@@ -90,10 +90,11 @@ class IconRenderer(context: Context) {
                         if (containsAdaptiveIcon(source)) AdaptiveIconDrawable.getExtraInsetFraction() else 0f
                     )
                 }
+                preservePackIcon -> drawWithoutAdaptiveMask(canvas, source)
                 containsAdaptiveIcon(source) -> {
                     drawAdaptiveWithShapedBackground(canvas, source, selectedMask, size, drawBackground = back == null)
                 }
-                back != null || preservePackIcon -> drawWithoutAdaptiveMask(canvas, source)
+                back != null -> drawWithoutAdaptiveMask(canvas, source)
                 else -> {
                     val save = canvas.save()
                     canvas.clipPath(selectedMask)
