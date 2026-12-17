@@ -144,7 +144,11 @@ class IconRenderer(context: Context) {
             } finally {
                 systemPackBack.bounds = oldBackBounds
             }
-            val tintedBack = tintIconBack(backBitmap, legacyPlateColor(sourceBitmap))
+            val plateColor = legacyPlateColor(sourceBitmap)
+            // iconback resources may contain transparent edge pixels.
+            // Fill the complete plate first so the preview background never leaks through.
+            canvas.drawColor(plateColor)
+            val tintedBack = tintIconBack(backBitmap, plateColor)
             canvas.drawBitmap(tintedBack, 0f, 0f, null)
             backBitmap.recycle()
             tintedBack.recycle()
@@ -221,10 +225,11 @@ class IconRenderer(context: Context) {
         val shapeSave = canvas.save()
         if (!usesPackMask) canvas.clipPath(platePath)
 
-        // With a pack mask, SYSTEM must use the pack's own background composition.
-        // Other shapes keep the generated icon's existing dominant-color plate.
-        val hasPackBack = decoration?.backs?.firstOrNull()?.drawable != null
-        if (!usesPackMask && !hasPackBack) {
+        // Fill the complete plate before drawing iconback.
+        // Pack backgrounds can be translucent, so the icon card must not show through.
+        if (usesPackMask) {
+            canvas.drawColor(plateColor)
+        } else {
             canvas.drawPath(
                 platePath,
                 Paint(Paint.ANTI_ALIAS_FLAG).apply { color = plateColor }
