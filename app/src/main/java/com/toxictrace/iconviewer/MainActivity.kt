@@ -74,8 +74,8 @@ class MainActivity : ComponentActivity() {
 private fun IconViewer() {
     val context = LocalContext.current
     var apps by remember { mutableStateOf<List<AppRow>>(emptyList()) }
-    var packs by remember { mutableStateOf<List<InstalledIconPack>>(emptyList()) }
-    var selectedPack by remember { mutableStateOf<InstalledIconPack?>(null) }
+    var packs by remember { mutableStateOf<List<IconPack>>(emptyList()) }
+    var selectedPack by remember { mutableStateOf<IconPack?>(null) }
     var selected by remember { mutableStateOf<AppRow?>(null) }
     var search by remember { mutableStateOf("") }
     var shape by remember { mutableStateOf(IconShape.SYSTEM) }
@@ -86,12 +86,45 @@ private fun IconViewer() {
     var cuts by remember { mutableStateOf(List(4) { CornerCut.ROUND.name }) }
     var inspection by remember { mutableStateOf<Inspection?>(null) }
     var inspectionError by remember { mutableStateOf<String?>(null) }
+    var allMode by remember { mutableStateOf(true) }
+    var allPreviews by remember { mutableStateOf<List<Preview>>(emptyList()) }
+    var allLoading by remember { mutableStateOf(false) }
+    var allError by remember { mutableStateOf<String?>(null) }
     val custom = remember(radii, cuts) { CustomShapeSpec(radii, cuts).sanitized() }
 
     LaunchedEffect(Unit) {
-        val loaded = withContext(Dispatchers.IO) { loadApps(context) to IconPackRepository(context).availablePacks() }
+        val loaded = withContext(Dispatchers.IO) { loadApps(context) to com.toxictrace.iconviewer.render.IconPackRepository(context).availablePacks() }
         apps = loaded.first
         packs = loaded.second
+    }
+    LaunchedEffect(allMode, apps, selectedPack?.packageName, shape, reshape, glass, shadow, custom) {
+        if (!allMode || apps.isEmpty()) { allPreviews = emptyList(); allLoading = false }
+        else {
+            allLoading = true
+            allError = null
+            val result = withContext(Dispatchers.Default) {
+                runCatching {
+                    val pm = context.packageManager
+                    val repository = selectedPack?.let { com.toxictrace.iconviewer.render.IconPackRepository(context).also { pack -> pack.load(it.packageName) } }
+                    val renderer = IconRenderer(context).apply { reshapeLegacy = reshape; this.glass = glass; this.shadow = shadow }
+                    apps.map { app ->
+                        val bitmap = runCatching {
+                            val source = pm.getApplicationIcon(app.info)
+                            val themed = repository?.themedIcon(app.packageName, app.className)
+                            val output = when {
+                                repository == null -> renderer.renderOwnIcon(source, shape, custom, glass)
+                                themed != null -> renderer.render(themed, null, shape, custom, glass, fillPackArtworkToShape = true)
+                                else -> renderer.renderPackIcon(source, repository.decoration(app.packageName + "/" + app.className), shape, custom, glass)
+                            }
+                            IconRenderer.bitmapOf(output) ?: drawableBitmap(output)
+                        }.getOrElse { drawableBitmap(pm.getApplicationIcon(app.info)) }
+                        Preview(app.label, app.packageName, bitmap)
+                    }
+                }
+            }
+            result.onSuccess { allPreviews = it }.onFailure { allError = it.message ?: it.javaClass.simpleName }
+            allLoading = false
+        }
     }
     LaunchedEffect(selected?.packageName, selectedPack?.packageName, shape, reshape, glass, shadow, custom) {
         val app = selected
@@ -127,27 +160,72 @@ private fun IconViewer() {
     }) { padding ->
         if (selected == null) {
             Column(Modifier.fillMaxSize().padding(padding)) {
-                if (packs.isNotEmpty()) {
-                    val packOptions = listOf("Не выбран") + packs.map { "${it.label} (${it.packageName})" }
-                    ChoiceMenu("Иконпак", selectedPack?.let { "${it.label} (${it.packageName})" } ?: "Не выбран", packOptions) { choice ->
-                        selectedPack = packs.firstOrNull { "${it.label} (${it.packageName})" == choice }
+                Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("Библиотека иконок", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text("Предпросмотр рендеринга установленных приложений", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Приложений: " + apps.size, style = MaterialTheme.typography.labelLarge)
                     }
-                } else {
-                    Text("Установленные иконпаки не найдены", Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                 }
-                OutlinedTextField(
-                    value = search, onValueChange = { search = it },
-                    modifier = Modifier.fillMaxWidth().padding(12.dp),
-                    label = { Text("Поиск приложения") }, singleLine = true
-                )
-                Text("Приложений: ${apps.size}", Modifier.padding(horizontal = 16.dp))
-                LazyColumn {
-                    items(apps.filter {
-                        search.isBlank() || it.label.contains(search, true) || it.packageName.contains(search, true)
-                    }, key = { it.packageName }) { app ->
-                        Column(Modifier.fillMaxWidth().clickable { selected = app }.padding(16.dp)) {
-                            Text(app.label, fontWeight = FontWeight.SemiBold)
-                            Text(app.packageName, style = MaterialTheme.typography.bodySmall)
+                Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = allMode, onClick = { allMode = true }, label = { Text("Все приложения") })
+                    FilterChip(selected = !allMode, onClick = { allMode = false }, label = { Text("Одно приложение") })
+                }
+                Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Условия рендеринга", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        val options = listOf("Без иконпака") + packs.map { it.label + " (" + it.packageName + ")" }
+                        ChoiceMenu("Иконпак", selectedPack?.let { it.label + " (" + it.packageName + ")" } ?: "Без иконпака", options) { choice ->
+                            selectedPack = packs.firstOrNull { p -> p.label + " (" + p.packageName + ")" == choice }
+                        }
+                        ChoiceMenu("Форма", shape.name, iconShapes.map { it.name }) { shape = IconShape.valueOf(it) }
+                        ChoiceMenu("Legacy", reshape.name, legacyModes.map { it.name }) { reshape = ReshapeLegacy.valueOf(it) }
+                        ChoiceMenu("Стекло", glass.name, glassModes.map { it.name }) { glass = IconGlass.valueOf(it) }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Тень", Modifier.weight(1f))
+                            Switch(checked = shadow, onCheckedChange = { shadow = it })
+                        }
+                        if (shape == IconShape.CUSTOM) {
+                            radii.forEachIndexed { index, radius ->
+                                Text(cornerNames[index] + ": " + radius + "%")
+                                Slider(value = radius.toFloat(), onValueChange = { value -> radii = radii.toMutableList().also { it[index] = value.toInt() } }, valueRange = 0f..100f, steps = 19)
+                                ChoiceMenu("Тип угла " + cornerNames[index], cuts[index], CornerCut.entries.map { it.name }) { cut ->
+                                    cuts = cuts.toMutableList().also { it[index] = cut }
+                                }
+                            }
+                        }
+                    }
+                }
+                OutlinedTextField(value = search, onValueChange = { search = it }, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), label = { Text("Поиск приложения") }, singleLine = true)
+                val visibleApps = apps.filter { search.isBlank() || it.label.contains(search, true) || it.packageName.contains(search, true) }
+                Text(if (allMode) "Результаты: " + visibleApps.size else "Выберите приложение для диагностики", Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.titleMedium)
+                if (allMode && allLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                allError?.let { Text(it, Modifier.padding(12.dp), color = MaterialTheme.colorScheme.error) }
+                val previewMap = allPreviews.associateBy { it.note }
+                LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+                    items(visibleApps, key = { it.packageName }) { app ->
+                        if (allMode) {
+                            val preview = previewMap[app.packageName]
+                            Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { selected = app }) {
+                                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    if (preview != null) Image(preview.bitmap.asImageBitmap(), app.label, Modifier.size(64.dp))
+                                    else Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
+                                        if (allLoading) CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 2.dp)
+                                        else Text(app.label.take(1), style = MaterialTheme.typography.headlineSmall)
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Text(app.label, fontWeight = FontWeight.SemiBold)
+                                        Text(app.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                        } else {
+                            Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { selected = app }) {
+                                Column(Modifier.padding(14.dp)) {
+                                    Text(app.label, fontWeight = FontWeight.SemiBold)
+                                    Text(app.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
                         }
                     }
                 }
@@ -251,7 +329,6 @@ private fun loadApps(context: Context): List<AppRow> {
     }
     return installed.asSequence()
         .filter { it.packageName != context.packageName }
-        .filter { pm.getLaunchIntentForPackage(it.packageName) != null }
         .map { info ->
             val launch = pm.getLaunchIntentForPackage(info.packageName)
             AppRow(pm.getApplicationLabel(info).toString(), info.packageName, info, launch?.component?.className.orEmpty())
@@ -279,7 +356,7 @@ private fun inspect(
     val glass = glassModes.map { Preview(it.name, "Legacy: ${selectedLegacy.name}", render(selectedShape, selectedLegacy, it)) }
 
     val packRepository = packPackage?.let { packageName ->
-        IconPackRepository(context).also { it.load(packageName) }
+        com.toxictrace.iconviewer.render.IconPackRepository(context).also { it.load(packageName) }
     }
     val packComponent = "${app.packageName}/${app.className}"
     val packSourceDrawable = packRepository?.themedIcon(app.packageName, app.className)
