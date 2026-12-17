@@ -151,13 +151,18 @@ class IconRenderer(context: Context) {
             } finally {
                 systemPackBack.bounds = oldBackBounds
             }
-            val plateColor = legacyPlateColor(sourceBitmap)
-            // iconback resources may contain transparent edge pixels.
-            // Fill the complete plate first so the preview background never leaks through.
+            val colorSourceBitmap = createBitmap(size, size)
+            drawDrawableWithoutAdaptiveMask(Canvas(colorSourceBitmap), source)
+            val plateColor = legacyPlateColor(colorSourceBitmap)
+            colorSourceBitmap.recycle()
+            // Restore Supernova's dominant-colour treatment of iconback.
+            val tintedBack = tintIconBack(backBitmap, plateColor)
+            val opaqueBack = extendIconBackEdges(tintedBack)
+            // Fill transparent plate pixels with the sampled backing colour.
             canvas.drawColor(plateColor)
-            val opaqueBack = extendIconBackEdges(backBitmap)
             canvas.drawBitmap(opaqueBack, 0f, 0f, null)
             backBitmap.recycle()
+            tintedBack.recycle()
             opaqueBack.recycle()
 
             val packScale = decoration.scale.takeIf { it > 0f } ?: 1f
@@ -216,7 +221,10 @@ class IconRenderer(context: Context) {
             source.bounds = oldSourceBounds
         }
 
-        val plateColor = legacyPlateColor(sourceBitmap)
+        val colorSourceBitmap = createBitmap(size, size)
+        drawDrawableWithoutAdaptiveMask(Canvas(colorSourceBitmap), source)
+        val plateColor = legacyPlateColor(colorSourceBitmap)
+        colorSourceBitmap.recycle()
         // SYSTEM follows the active pack's iconmask when one is supplied.
         // Its inverse alpha is applied to the complete generated composition below.
         val packMask = decoration?.mask?.takeIf { shape == IconShape.SYSTEM }
@@ -264,7 +272,8 @@ class IconRenderer(context: Context) {
             val offset = (size - drawnSize) / 2f
             canvas.save()
             canvas.clipPath(platePath)
-            val opaqueBack = extendIconBackEdges(backBitmap)
+            val tintedBack = tintIconBack(backBitmap, plateColor)
+            val opaqueBack = extendIconBackEdges(tintedBack)
             canvas.drawBitmap(
                 opaqueBack,
                 null,
@@ -274,6 +283,7 @@ class IconRenderer(context: Context) {
                 }
             )
             canvas.restore()
+            tintedBack.recycle()
             opaqueBack.recycle()
             backBitmap.recycle()
         }
