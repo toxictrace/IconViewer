@@ -150,9 +150,16 @@ class IconRenderer(context: Context) {
             // Square icon packs must not bypass the selected SYSTEM mask.
             val systemShapePath =
                 glassPainter.systemMask(AdaptiveIconDrawable(Color.BLACK.toDrawable(), null), size)
+            val backScale = packArtworkCoverScale(systemPackBack, systemShapePath)
+            val backInset = size * (1f - backScale) / 2f
             canvas.save()
             canvas.clipPath(systemShapePath)
-            canvas.drawBitmap(backBitmap, 0f, 0f, null)
+            canvas.drawBitmap(
+                backBitmap,
+                null,
+                RectF(-backInset, -backInset, size + backInset, size + backInset),
+                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            )
             canvas.restore()
             backBitmap.recycle()
 
@@ -252,14 +259,14 @@ class IconRenderer(context: Context) {
                 back.bounds = oldBounds
             }
 
+            val backScale = packArtworkCoverScale(back, platePath)
+            val backInset = size * (1f - backScale) / 2f
             canvas.save()
             canvas.clipPath(platePath)
-            // IconBack already occupies the complete icon frame.
-            // Scale 1.0 preserves its full artwork; the selected shape clips only its exterior.
             canvas.drawBitmap(
                 backBitmap,
                 null,
-                RectF(0f, 0f, size.toFloat(), size.toFloat()),
+                RectF(-backInset, -backInset, size + backInset, size + backInset),
                 Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             )
             canvas.restore()
@@ -960,33 +967,33 @@ class IconRenderer(context: Context) {
             // Match Supernova's iconback ordering: use the first declared back.
             val back = decoration?.backs?.firstOrNull()?.drawable
             back?.let { iconBack ->
-                if (shapePath == null) {
-                    val oldBounds = Rect(iconBack.bounds)
-                    try {
-                        iconBack.setBounds(0, 0, iconSizePx, iconSizePx)
-                        iconBack.draw(canvas)
-                    } finally {
-                        iconBack.bounds = oldBounds
-                    }
-                } else {
-                    val backBitmap = createBitmap(iconSizePx, iconSizePx)
-                    val oldBounds = Rect(iconBack.bounds)
-                    try {
-                        iconBack.setBounds(0, 0, iconSizePx, iconSizePx)
-                        iconBack.draw(Canvas(backBitmap))
-                    } finally {
-                        iconBack.bounds = oldBounds
-                    }
-                    // IconBack is drawn at its native square frame.
-                    // The selected shape clips the exterior without enlarging or cropping the background.
-                    canvas.drawBitmap(
-                        backBitmap,
-                        null,
-                        RectF(0f, 0f, iconSizePx.toFloat(), iconSizePx.toFloat()),
-                        Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                val backShape = shapePath
+                    ?: glassPainter.systemMask(
+                        AdaptiveIconDrawable(Color.BLACK.toDrawable(), null),
+                        iconSizePx
                     )
-                    backBitmap.recycle()
+                val backScale = packArtworkCoverScale(iconBack, backShape)
+                val backInset = iconSizePx * (1f - backScale) / 2f
+                val backBitmap = createBitmap(iconSizePx, iconSizePx)
+                val oldBounds = Rect(iconBack.bounds)
+                try {
+                    iconBack.setBounds(0, 0, iconSizePx, iconSizePx)
+                    iconBack.draw(Canvas(backBitmap))
+                } finally {
+                    iconBack.bounds = oldBounds
                 }
+                canvas.drawBitmap(
+                    backBitmap,
+                    null,
+                    RectF(
+                        -backInset,
+                        -backInset,
+                        iconSizePx + backInset,
+                        iconSizePx + backInset
+                    ),
+                    Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                )
+                backBitmap.recycle()
             }
 
             val scale = decoration?.scale?.takeIf { it > 0f } ?: 1f
