@@ -150,7 +150,7 @@ class IconRenderer(context: Context) {
             canvas.drawBitmap(backBitmap, 0f, 0f, null)
             backBitmap.recycle()
 
-            val packScale = decoration.scale.takeIf { it > 0f } ?: 1f
+            val packScale = decoration?.scale?.takeIf { it > 0f } ?: 1f
             val systemForegroundPath =
                 glassPainter.systemMask(AdaptiveIconDrawable(Color.BLACK.toDrawable(), null), size)
             val shapeCircleFraction = largestInscribedCircleFraction(systemForegroundPath, size)
@@ -175,7 +175,7 @@ class IconRenderer(context: Context) {
             canvas.restore()
             sourceBitmap.recycle()
 
-            decoration.upon?.let { upon ->
+            decoration?.upon?.let { upon ->
                 val oldUponBounds = Rect(upon.bounds)
                 try {
                     upon.setBounds(0, 0, size, size)
