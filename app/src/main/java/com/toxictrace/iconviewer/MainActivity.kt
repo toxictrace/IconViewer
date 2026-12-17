@@ -682,10 +682,10 @@ private fun describePackDrawable(drawable: Drawable, depth: Int = 0): String = b
     appendLine("${indent}Bounds: ${drawable.bounds.flattenToString()}")
     when (drawable) {
         is BitmapDrawable -> {
-            appendLine("${indent}Bitmap drawable target density: ${drawable.targetDensity}")
+            appendLine("${indent}Bitmap drawable target density: ${drawable.bitmap.density}")
             appendLine("${indent}Bitmap drawable gravity: ${drawable.gravity}")
             appendLine("${indent}Bitmap drawable filter bitmap: ${drawable.isFilterBitmap}")
-            appendLine("${indent}Bitmap drawable anti alias: ${drawable.isAntiAlias}")
+            appendLine("${indent}Bitmap drawable anti alias: ${drawable.paint.isAntiAlias}")
             appendLine("${indent}Bitmap:")
             append(describeBitmapPixels("${indent}BITMAP", drawable.bitmap, indent))
         }
@@ -722,10 +722,10 @@ private fun inspectPackDrawableBitmaps(drawable: Drawable): String = buildString
         appendLine("${indent}Bounds: ${node.bounds.flattenToString()}")
         when (node) {
             is BitmapDrawable -> {
-                appendLine("${indent}Bitmap drawable target density: ${node.targetDensity}")
+                appendLine("${indent}Bitmap drawable target density: ${node.bitmap.density}")
                 appendLine("${indent}Bitmap drawable gravity: ${node.gravity}")
                 appendLine("${indent}Bitmap drawable filter bitmap: ${node.isFilterBitmap}")
-                appendLine("${indent}Bitmap drawable anti alias: ${node.isAntiAlias}")
+                appendLine("${indent}Bitmap drawable anti alias: ${node.paint.isAntiAlias}")
                 append(describeBitmapPixels("${path} BITMAP", node.bitmap, indent))
             }
             is AdaptiveIconDrawable -> {
