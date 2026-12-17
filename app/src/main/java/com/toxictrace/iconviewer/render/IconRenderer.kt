@@ -1065,29 +1065,27 @@ class IconRenderer(context: Context) {
                 sum[0] += red.toLong() * alpha
                 sum[1] += green.toLong() * alpha
                 sum[2] += blue.toLong() * alpha
-                sum[3] += alpha.toLong()
+                sum[3] += alpha
             }
             val key = counts.maxByOrNull { it.value }?.key ?: return null
             val sum = sums.getValue(key)
-            val weight = sum[3].coerceAtLeast(1)
+            val weight = sum[3].coerceAtLeast(1L)
             val red = (sum[0].toFloat() / weight).roundToInt().coerceIn(0, 255)
             val green = (sum[1].toFloat() / weight).roundToInt().coerceIn(0, 255)
             val blue = (sum[2].toFloat() / weight).roundToInt().coerceIn(0, 255)
-            return if (red == 0 && green == 0 && blue == 0) {
-                val lighten = 0.22f
-                Color.rgb(
-                    (255f * lighten).roundToInt(),
-                    (255f * lighten).roundToInt(),
-                    (255f * lighten).roundToInt()
-                )
-            } else {
-                val darken = 0.78f
-                Color.rgb(
-                    (red * darken).roundToInt().coerceIn(0, 255),
-                    (green * darken).roundToInt().coerceIn(0, 255),
-                    (blue * darken).roundToInt().coerceIn(0, 255)
-                )
-            }
+
+            // Lift the dominant colour and soften its saturation for a lighter plate.
+            val whiteMix = 0.42f
+            val liftedRed = red + (255 - red) * whiteMix
+            val liftedGreen = green + (255 - green) * whiteMix
+            val liftedBlue = blue + (255 - blue) * whiteMix
+            val luminance = 0.213f * liftedRed + 0.715f * liftedGreen + 0.072f * liftedBlue
+            val desaturation = 0.20f
+            return Color.rgb(
+                (liftedRed + (luminance - liftedRed) * desaturation).roundToInt().coerceIn(0, 255),
+                (liftedGreen + (luminance - liftedGreen) * desaturation).roundToInt().coerceIn(0, 255),
+                (liftedBlue + (luminance - liftedBlue) * desaturation).roundToInt().coerceIn(0, 255)
+            )
         }
 
         // Prefer a chromatic dominant colour, but retain white/grey artwork as a valid source.
@@ -1095,7 +1093,6 @@ class IconRenderer(context: Context) {
             ?: dominantColor(includeNearWhite = true)
             ?: PLATE_COLOR
     }
-
     // Recolour a pack background through its grayscale luminance.
     // Alpha, texture, gradients and other background effects remain intact.
     private fun tintIconBack(bitmap: Bitmap, tintColor: Int): Bitmap {
