@@ -1002,9 +1002,23 @@ class IconRenderer(context: Context) {
 
             if (glassMask == null && shapePath != null) {
                 if (preservePackIcon) {
-                    // Finished pack artwork keeps its source scale.
-                    // The selected shape clips only the outer silhouette.
-                    drawBase(canvas, source, scale, hasBack = back != null, preservePackIcon = true)
+                    // Keep the pack foreground unchanged, but let an adaptive
+                    // background cover the selected shape when no iconback exists.
+                    val backgroundFillScale = if (
+                        fillPackArtworkToShape && back == null && source is AdaptiveIconDrawable
+                    ) {
+                        packArtworkCoverScale(source, shapePath)
+                    } else {
+                        1f
+                    }
+                    drawBase(
+                        canvas,
+                        source,
+                        scale,
+                        hasBack = back != null,
+                        preservePackIcon = true,
+                        backgroundScale = backgroundFillScale
+                    )
                 } else {
                     val artworkFillScale = if (fillPackArtworkToShape && back == null) {
                         packArtworkCoverScale(source, shapePath)
@@ -1385,7 +1399,8 @@ class IconRenderer(context: Context) {
         source: Drawable,
         packScale: Float,
         hasBack: Boolean,
-        preservePackIcon: Boolean = false
+        preservePackIcon: Boolean = false,
+        backgroundScale: Float = 1f
     ) {
         // A finished icon from a pack keeps its full source frame.
         // Other icons retain IconViewer sizing and Normalize icon size.
@@ -1398,7 +1413,7 @@ class IconRenderer(context: Context) {
         val drawnSize = (iconSizePx * fraction).roundToInt()
         val offset = (iconSizePx - drawnSize) / 2
         source.setBounds(offset, offset, offset + drawnSize, offset + drawnSize)
-        drawDrawableWithoutAdaptiveMask(canvas, source)
+        drawDrawableWithoutAdaptiveMask(canvas, source, backgroundScale = backgroundScale)
     }
 
     private fun drawShapedBase(canvas: Canvas, source: Drawable, packScale: Float, hasBack: Boolean, fillScale: Float? = null) {
