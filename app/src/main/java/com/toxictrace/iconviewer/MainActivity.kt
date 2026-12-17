@@ -712,22 +712,22 @@ private fun describePackDrawable(drawable: Drawable, depth: Int = 0): String = b
 private fun inspectPackDrawableBitmaps(drawable: Drawable): String = buildString {
     fun visit(node: Drawable, path: String, depth: Int) {
         val indent = "  ".repeat(depth)
-        appendLine("\${indent}Drawable path: \${path}")
-        appendLine("\${indent}Drawable class: \${node.javaClass.name}")
-        appendLine("\${indent}Intrinsic: \${node.intrinsicWidth}x\${node.intrinsicHeight}")
-        appendLine("\${indent}Bounds: \${node.bounds.flattenToString()}")
+        appendLine("${indent}Drawable path: ${path}")
+        appendLine("${indent}Drawable class: ${node.javaClass.name}")
+        appendLine("${indent}Intrinsic: ${node.intrinsicWidth}x${node.intrinsicHeight}")
+        appendLine("${indent}Bounds: ${node.bounds.flattenToString()}")
         when (node) {
-            is BitmapDrawable -> append(describeBitmapPixels("\${path} BITMAP", node.bitmap, indent))
+            is BitmapDrawable -> append(describeBitmapPixels("${path} BITMAP", node.bitmap, indent))
             is AdaptiveIconDrawable -> {
-                node.background?.let { visit(it, "\${path} / adaptive background", depth + 1) }
-                node.foreground?.let { visit(it, "\${path} / adaptive foreground", depth + 1) }
+                node.background?.let { visit(it, "${path} / adaptive background", depth + 1) }
+                node.foreground?.let { visit(it, "${path} / adaptive foreground", depth + 1) }
             }
             is DrawableWrapper -> node.drawable?.let {
-                visit(it, "\${path} / wrapped drawable", depth + 1)
+                visit(it, "${path} / wrapped drawable", depth + 1)
             }
             is LayerDrawable -> {
                 for (index in 0 until node.numberOfLayers) {
-                    visit(node.getDrawable(index), "\${path} / layer \$index", depth + 1)
+                    visit(node.getDrawable(index), "${path} / layer $index", depth + 1)
                 }
             }
         }
@@ -790,7 +790,7 @@ private fun describeBitmapPixels(
     }
     fun topColors(map: HashMap<Int, Int>): String =
         map.entries.sortedByDescending { it.value }.take(8)
-            .joinToString { "\${colorName(it.key)}=\${it.value}" }.ifEmpty { "none" }
+            .joinToString { "${colorName(it.key)}=${it.value}" }.ifEmpty { "none" }
 
     pixels.forEachIndexed { index, color ->
         val alpha = Color.alpha(color)
@@ -800,7 +800,7 @@ private fun describeBitmapPixels(
                 nonBlackTransparent++
                 add(transparentRgb, color)
                 if (transparentSamples.size < 12) {
-                    transparentSamples += "(\${index % width},\${index / width})=\${colorName(color)}"
+                    transparentSamples += "(${index % width},${index / width})=${colorName(color)}"
                 }
             }
         } else if (alpha <= 64) {
@@ -808,7 +808,7 @@ private fun describeBitmapPixels(
                 nonBlackLowAlpha++
                 add(lowAlphaRgb, color)
                 if (lowAlphaSamples.size < 12) {
-                    lowAlphaSamples += "(\${index % width},\${index / width}) A=\${alpha} \${colorName(color)}"
+                    lowAlphaSamples += "(${index % width},${index / width}) A=${alpha} ${colorName(color)}"
                 }
             }
         }
@@ -832,28 +832,28 @@ private fun describeBitmapPixels(
             val isDark = Color.red(color) <= 24 && Color.green(color) <= 24 && Color.blue(color) <= 24
             if (isDark) darkEdgePixels++
             if (edgeSamples.size < 16) {
-                edgeSamples += "(\${x},\${y}) A=\${alpha} \${colorName(color)}"
+                edgeSamples += "(${x},${y}) A=${alpha} ${colorName(color)}"
             }
         }
     }
 
-    appendLine("\${indent}Bitmap label: \${label}")
-    appendLine("\${indent}Size: \${width}x\${height}")
-    appendLine("\${indent}Config: \${bitmap.config}")
-    appendLine("\${indent}Density: \${bitmap.density}")
-    appendLine("\${indent}Has alpha: \${bitmap.hasAlpha()}")
-    appendLine("\${indent}Premultiplied: \${runCatching { bitmap.isPremultiplied }.getOrNull() ?: "unavailable"}")
-    appendLine("\${indent}Alpha counts A=0 / 1..16 / 17..64 / 65..127 / 128..254 / 255: \${alphaCounts.joinToString()}")
-    appendLine("\${indent}Transparent pixels with non-black RGB: \${nonBlackTransparent}")
-    appendLine("\${indent}Transparent RGB top colors: \${topColors(transparentRgb)}")
-    appendLine("\${indent}Transparent RGB samples: \${transparentSamples.ifEmpty { listOf("none") }.joinToString("; ")}")
-    appendLine("\${indent}A=1..64 pixels with non-black RGB: \${nonBlackLowAlpha}")
-    appendLine("\${indent}Low-alpha RGB top colors: \${topColors(lowAlphaRgb)}")
-    appendLine("\${indent}Low-alpha RGB samples: \${lowAlphaSamples.ifEmpty { listOf("none") }.joinToString("; ")}")
-    appendLine("\${indent}Antialiased transition pixels: \${edgePixels}")
-    appendLine("\${indent}Near-black transition pixels (RGB channels <=24): \${darkEdgePixels}")
-    appendLine("\${indent}Transition RGB top colors: \${topColors(edgeRgb)}")
-    appendLine("\${indent}Transition pixel samples: \${edgeSamples.ifEmpty { listOf("none") }.joinToString("; ")}")
+    appendLine("${indent}Bitmap label: ${label}")
+    appendLine("${indent}Size: ${width}x${height}")
+    appendLine("${indent}Config: ${bitmap.config}")
+    appendLine("${indent}Density: ${bitmap.density}")
+    appendLine("${indent}Has alpha: ${bitmap.hasAlpha()}")
+    appendLine("${indent}Premultiplied: ${runCatching { bitmap.isPremultiplied }.getOrNull() ?: "unavailable"}")
+    appendLine("${indent}Alpha counts A=0 / 1..16 / 17..64 / 65..127 / 128..254 / 255: ${alphaCounts.joinToString()}")
+    appendLine("${indent}Transparent pixels with non-black RGB: ${nonBlackTransparent}")
+    appendLine("${indent}Transparent RGB top colors: ${topColors(transparentRgb)}")
+    appendLine("${indent}Transparent RGB samples: ${transparentSamples.ifEmpty { listOf("none") }.joinToString("; ")}")
+    appendLine("${indent}A=1..64 pixels with non-black RGB: ${nonBlackLowAlpha}")
+    appendLine("${indent}Low-alpha RGB top colors: ${topColors(lowAlphaRgb)}")
+    appendLine("${indent}Low-alpha RGB samples: ${lowAlphaSamples.ifEmpty { listOf("none") }.joinToString("; ")}")
+    appendLine("${indent}Antialiased transition pixels: ${edgePixels}")
+    appendLine("${indent}Near-black transition pixels (RGB channels <=24): ${darkEdgePixels}")
+    appendLine("${indent}Transition RGB top colors: ${topColors(edgeRgb)}")
+    appendLine("${indent}Transition pixel samples: ${edgeSamples.ifEmpty { listOf("none") }.joinToString("; ")}")
 }
 
 private fun splitDiagnosticReport(report: String): List<ReportSection> {
