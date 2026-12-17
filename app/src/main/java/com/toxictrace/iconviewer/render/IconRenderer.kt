@@ -148,11 +148,9 @@ class IconRenderer(context: Context) {
             // iconback resources may contain transparent edge pixels.
             // Fill the complete plate first so the preview background never leaks through.
             canvas.drawColor(plateColor)
-            val tintedBack = tintIconBack(backBitmap, plateColor)
-            val opaqueBack = extendIconBackEdges(tintedBack)
+            val opaqueBack = extendIconBackEdges(backBitmap)
             canvas.drawBitmap(opaqueBack, 0f, 0f, null)
             backBitmap.recycle()
-            tintedBack.recycle()
             opaqueBack.recycle()
 
             val packScale = decoration.scale.takeIf { it > 0f } ?: 1f
@@ -253,8 +251,7 @@ class IconRenderer(context: Context) {
             val offset = (size - drawnSize) / 2f
             canvas.save()
             canvas.clipPath(platePath)
-            val tintedBack = tintIconBack(backBitmap, plateColor)
-            val opaqueBack = extendIconBackEdges(tintedBack)
+            val opaqueBack = extendIconBackEdges(backBitmap)
             canvas.drawBitmap(
                 opaqueBack,
                 null,
@@ -264,7 +261,6 @@ class IconRenderer(context: Context) {
                 }
             )
             canvas.restore()
-            tintedBack.recycle()
             opaqueBack.recycle()
             backBitmap.recycle()
         }
