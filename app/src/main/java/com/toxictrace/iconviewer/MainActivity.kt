@@ -19,6 +19,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -90,6 +93,7 @@ private fun IconViewer() {
     var allPreviews by remember { mutableStateOf<List<Preview>>(emptyList()) }
     var allLoading by remember { mutableStateOf(false) }
     var allError by remember { mutableStateOf<String?>(null) }
+    var showSettings by remember { mutableStateOf(false) }
     val custom = remember(radii, cuts) { CustomShapeSpec(radii, cuts).sanitized() }
 
     LaunchedEffect(Unit) {
@@ -149,82 +153,96 @@ private fun IconViewer() {
 
     Scaffold(topBar = {
         TopAppBar(
-            title = { Text("IconViewer") },
+            title = {
+                Column {
+                    Text("IconViewer", style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        if (selected == null) "${apps.size} приложений" else selected!!.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
             navigationIcon = {
                 if (selected != null) TextButton(onClick = { selected = null }) { Text("Назад") }
             },
             actions = {
-                inspection?.let { TextButton(onClick = { copyText(context, it.report) }) { Text("Копировать отчёт") } }
+                inspection?.let { TextButton(onClick = { copyText(context, it.report) }) { Text("Отчёт") } }
+                TextButton(onClick = { showSettings = true }) { Text("Настройки") }
             }
         )
     }) { padding ->
         if (selected == null) {
             Column(Modifier.fillMaxSize().padding(padding)) {
-                Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("Библиотека иконок", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                        Text("Предпросмотр рендеринга установленных приложений", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("Приложений: " + apps.size, style = MaterialTheme.typography.labelLarge)
-                    }
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilterChip(selected = allMode, onClick = { allMode = true }, label = { Text("Все") })
+                    FilterChip(selected = !allMode, onClick = { allMode = false }, label = { Text("Выборочная диагностика") })
+                    Spacer(Modifier.weight(1f))
+                    Text("${visibleAppCount(apps, search)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = allMode, onClick = { allMode = true }, label = { Text("Все приложения") })
-                    FilterChip(selected = !allMode, onClick = { allMode = false }, label = { Text("Одно приложение") })
-                }
-                Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Условия рендеринга", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        val options = listOf("Без иконпака") + packs.map { it.label + " (" + it.packageName + ")" }
-                        ChoiceMenu("Иконпак", selectedPack?.let { it.label + " (" + it.packageName + ")" } ?: "Без иконпака", options) { choice ->
-                            selectedPack = packs.firstOrNull { p -> p.label + " (" + p.packageName + ")" == choice }
-                        }
-                        ChoiceMenu("Форма", shape.name, iconShapes.map { it.name }) { shape = IconShape.valueOf(it) }
-                        ChoiceMenu("Legacy", reshape.name, legacyModes.map { it.name }) { reshape = ReshapeLegacy.valueOf(it) }
-                        ChoiceMenu("Стекло", glass.name, glassModes.map { it.name }) { glass = IconGlass.valueOf(it) }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Тень", Modifier.weight(1f))
-                            Switch(checked = shadow, onCheckedChange = { shadow = it })
-                        }
-                        if (shape == IconShape.CUSTOM) {
-                            radii.forEachIndexed { index, radius ->
-                                Text(cornerNames[index] + ": " + radius + "%")
-                                Slider(value = radius.toFloat(), onValueChange = { value -> radii = radii.toMutableList().also { it[index] = value.toInt() } }, valueRange = 0f..100f, steps = 19)
-                                ChoiceMenu("Тип угла " + cornerNames[index], cuts[index], CornerCut.entries.map { it.name }) { cut ->
-                                    cuts = cuts.toMutableList().also { it[index] = cut }
-                                }
-                            }
-                        }
-                    }
-                }
-                OutlinedTextField(value = search, onValueChange = { search = it }, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), label = { Text("Поиск приложения") }, singleLine = true)
+                OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                    placeholder = { Text("Поиск приложений") },
+                    leadingIcon = { Text("⌕", style = MaterialTheme.typography.titleLarge) },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.large
+                )
                 val visibleApps = apps.filter { search.isBlank() || it.label.contains(search, true) || it.packageName.contains(search, true) }
-                Text(if (allMode) "Результаты: " + visibleApps.size else "Выберите приложение для диагностики", Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.titleMedium)
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Приложения", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.weight(1f))
+                    Text("${visibleApps.size}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                }
                 if (allMode && allLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
                 allError?.let { Text(it, Modifier.padding(12.dp), color = MaterialTheme.colorScheme.error) }
                 val previewMap = allPreviews.associateBy { it.note }
-                LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 104.dp),
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     items(visibleApps, key = { it.packageName }) { app ->
-                        if (allMode) {
-                            val preview = previewMap[app.packageName]
-                            Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { selected = app }) {
-                                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    if (preview != null) Image(preview.bitmap.asImageBitmap(), app.label, Modifier.size(64.dp))
-                                    else Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
-                                        if (allLoading) CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 2.dp)
-                                        else Text(app.label.take(1), style = MaterialTheme.typography.headlineSmall)
-                                    }
-                                    Column(Modifier.weight(1f)) {
-                                        Text(app.label, fontWeight = FontWeight.SemiBold)
-                                        Text(app.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val preview = if (allMode) previewMap[app.packageName] else null
+                        Card(
+                            modifier = Modifier.fillMaxWidth().clickable { selected = app },
+                            shape = MaterialTheme.shapes.large,
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+                        ) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (preview != null) {
+                                    Image(preview.bitmap.asImageBitmap(), app.label, Modifier.size(68.dp))
+                                } else {
+                                    Box(
+                                        Modifier.size(68.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (allMode && allLoading) CircularProgressIndicator(Modifier.size(25.dp), strokeWidth = 2.dp)
+                                        else Text(app.label.take(1).uppercase(), style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
                                     }
                                 }
-                            }
-                        } else {
-                            Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { selected = app }) {
-                                Column(Modifier.padding(14.dp)) {
-                                    Text(app.label, fontWeight = FontWeight.SemiBold)
-                                    Text(app.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
+                                Text(
+                                    app.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 2,
+                                    minLines = 2,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
                             }
                         }
                     }
@@ -235,28 +253,7 @@ private fun IconViewer() {
                 Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(selected!!.label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text(selected!!.packageName, style = MaterialTheme.typography.bodySmall)
-                Text("Параметры рендеринга", style = MaterialTheme.typography.titleMedium)
-                ChoiceMenu("Форма", shape.name, iconShapes.map { it.name }) { shape = IconShape.valueOf(it) }
-                ChoiceMenu("Legacy", reshape.name, legacyModes.map { it.name }) { reshape = ReshapeLegacy.valueOf(it) }
-                ChoiceMenu("Стекло", glass.name, glassModes.map { it.name }) { glass = IconGlass.valueOf(it) }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Тень", Modifier.weight(1f))
-                    Switch(checked = shadow, onCheckedChange = { shadow = it })
-                }
-                if (shape == IconShape.CUSTOM) {
-                    Text("Пользовательская форма", style = MaterialTheme.typography.titleMedium)
-                    radii.forEachIndexed { index, radius ->
-                        Text("${cornerNames[index]}: $radius%")
-                        Slider(value = radius.toFloat(), onValueChange = { v ->
-                            radii = radii.toMutableList().also { it[index] = v.toInt() }
-                        }, valueRange = 0f..100f, steps = 19)
-                        ChoiceMenu("Тип угла ${cornerNames[index]}", cuts[index], CornerCut.entries.map { it.name }) { cut ->
-                            cuts = cuts.toMutableList().also { it[index] = cut }
-                        }
-                    }
-                }
+                Text(selected!!.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (inspection == null && inspectionError == null) {
                     Text("Подготовка диагностических изображений…")
                     CircularProgressIndicator()
@@ -267,7 +264,7 @@ private fun IconViewer() {
                         Text("Копировать Stack Trace")
                     }
                 } else {
-                    inspection!!.packSourcePreview?.let { PreviewGrid("Иконпак: исходный ресурс без IconRenderer", listOf(it)) }
+                    inspection!!.packSourcePreview?.let { PreviewGrid("Иконпак: исходный ресурс", listOf(it)) }
                     if (inspection!!.packPreviews.isNotEmpty()) PreviewGrid("Иконпак: все формы", inspection!!.packPreviews)
                     inspection!!.packStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     PreviewGrid("Все формы иконок", inspection!!.shapes)
@@ -282,6 +279,47 @@ private fun IconViewer() {
                         Text("Копировать полный отчёт")
                     }
                 }
+            }
+        }
+    }
+    if (showSettings) {
+        ModalBottomSheet(
+            onDismissRequest = { showSettings = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Настройки отображения", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text("Параметры применяются ко всему предпросмотру.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                ChoiceMenu("Иконпак", selectedPack?.let { it.label } ?: "Без иконпака", listOf("Без иконпака") + packs.map { it.label }) { choice ->
+                    selectedPack = packs.firstOrNull { it.label == choice }
+                }
+                ChoiceMenu("Форма", shape.name, iconShapes.map { it.name }) { shape = IconShape.valueOf(it) }
+                ChoiceMenu("Legacy", reshape.name, legacyModes.map { it.name }) { reshape = ReshapeLegacy.valueOf(it) }
+                ChoiceMenu("Стекло", glass.name, glassModes.map { it.name }) { glass = IconGlass.valueOf(it) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Тень", fontWeight = FontWeight.Medium)
+                        Text("Добавить тень к результату", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = shadow, onCheckedChange = { shadow = it })
+                }
+                if (shape == IconShape.CUSTOM) {
+                    HorizontalDivider()
+                    Text("Пользовательская форма", style = MaterialTheme.typography.titleMedium)
+                    radii.forEachIndexed { index, radius ->
+                        Text("${cornerNames[index]}: $radius%", style = MaterialTheme.typography.labelLarge)
+                        Slider(value = radius.toFloat(), onValueChange = { value ->
+                            radii = radii.toMutableList().also { it[index] = value.toInt() }
+                        }, valueRange = 0f..100f, steps = 19)
+                        ChoiceMenu("Тип угла", cuts[index], CornerCut.entries.map { it.name }) { cut ->
+                            cuts = cuts.toMutableList().also { it[index] = cut }
+                        }
+                    }
+                }
+                OutlinedButton(onClick = { showSettings = false }, modifier = Modifier.fillMaxWidth()) { Text("Готово") }
             }
         }
     }
