@@ -1214,6 +1214,8 @@ class IconRenderer(context: Context) {
             if (y + 1 < size) addTransparent(index + size)
         }
 
+        val transparentPixels = tail
+
         // Some packs bake a dark opaque frame around the actual square artwork.
         // Treat only a thin, edge-connected dark component as removable framing.
         val darkFrame = BooleanArray(size * size)
@@ -1262,7 +1264,7 @@ class IconRenderer(context: Context) {
             darkFramePixels >= size * size / 100 &&
             darkFramePixels <= size * size * 40 / 100
         sourceBitmap.recycle()
-        if (tail == 0 && !hasDarkFrame) return 1f
+        if (transparentPixels == 0 && !hasDarkFrame) return 1f
 
         val shapeBitmap = createBitmap(size, size)
         Canvas(shapeBitmap).drawPath(shape, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
