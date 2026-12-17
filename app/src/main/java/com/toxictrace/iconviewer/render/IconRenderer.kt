@@ -1004,9 +1004,8 @@ class IconRenderer(context: Context) {
                 if (preservePackIcon) {
                     // Keep the pack foreground unchanged, but let an adaptive
                     // background cover the selected shape when no iconback exists.
-                    val backgroundFillScale = if (
-                        fillPackArtworkToShape && back == null && source is AdaptiveIconDrawable
-                    ) {
+                    val isAdaptiveSource = source is AdaptiveIconDrawable
+                    val artworkFillScale = if (fillPackArtworkToShape && back == null) {
                         packArtworkCoverScale(source, shapePath)
                     } else {
                         1f
@@ -1017,7 +1016,8 @@ class IconRenderer(context: Context) {
                         scale,
                         hasBack = back != null,
                         preservePackIcon = true,
-                        backgroundScale = backgroundFillScale
+                        backgroundScale = if (isAdaptiveSource) artworkFillScale else 1f,
+                        sourceScale = if (isAdaptiveSource) 1f else artworkFillScale
                     )
                 } else {
                     val artworkFillScale = if (fillPackArtworkToShape && back == null) {
@@ -1190,31 +1190,79 @@ class IconRenderer(context: Context) {
         val queue = IntArray(size * size)
         var head = 0
         var tail = 0
-        fun add(index: Int) {
+        fun addTransparent(index: Int) {
             if (!outside[index] && Color.alpha(pixels[index]) <= 8) {
                 outside[index] = true
                 queue[tail++] = index
             }
         }
         for (x in 0 until size) {
-            add(x)
-            add((size - 1) * size + x)
+            addTransparent(x)
+            addTransparent((size - 1) * size + x)
         }
         for (y in 0 until size) {
-            add(y * size)
-            add(y * size + size - 1)
+            addTransparent(y * size)
+            addTransparent(y * size + size - 1)
         }
         while (head < tail) {
             val index = queue[head++]
             val x = index % size
             val y = index / size
-            if (x > 0) add(index - 1)
-            if (x + 1 < size) add(index + 1)
-            if (y > 0) add(index - size)
-            if (y + 1 < size) add(index + size)
+            if (x > 0) addTransparent(index - 1)
+            if (x + 1 < size) addTransparent(index + 1)
+            if (y > 0) addTransparent(index - size)
+            if (y + 1 < size) addTransparent(index + size)
         }
+
+        // Some packs bake a dark opaque frame around the actual square artwork.
+        // Treat only a thin, edge-connected dark component as removable framing.
+        val darkFrame = BooleanArray(size * size)
+        head = 0
+        tail = 0
+        var touchesTop = false
+        var touchesBottom = false
+        var touchesLeft = false
+        var touchesRight = false
+        fun isDarkFramePixel(index: Int): Boolean {
+            if (Color.alpha(pixels[index]) <= 8) return false
+            val color = pixels[index]
+            val luminance = 0.213f * Color.red(color) +
+                0.715f * Color.green(color) + 0.072f * Color.blue(color)
+            return luminance <= 88f
+        }
+        fun addDark(index: Int) {
+            if (!darkFrame[index] && isDarkFramePixel(index)) {
+                darkFrame[index] = true
+                queue[tail++] = index
+            }
+        }
+        for (x in 0 until size) {
+            addDark(x)
+            addDark((size - 1) * size + x)
+        }
+        for (y in 0 until size) {
+            addDark(y * size)
+            addDark(y * size + size - 1)
+        }
+        while (head < tail) {
+            val index = queue[head++]
+            val x = index % size
+            val y = index / size
+            if (x == 0) touchesLeft = true
+            if (x == size - 1) touchesRight = true
+            if (y == 0) touchesTop = true
+            if (y == size - 1) touchesBottom = true
+            if (x > 0) addDark(index - 1)
+            if (x + 1 < size) addDark(index + 1)
+            if (y > 0) addDark(index - size)
+            if (y + 1 < size) addDark(index + size)
+        }
+        val darkFramePixels = tail
+        val hasDarkFrame = touchesTop && touchesBottom && touchesLeft && touchesRight &&
+            darkFramePixels >= size * size / 100 &&
+            darkFramePixels <= size * size * 40 / 100
         sourceBitmap.recycle()
-        if (tail == 0) return 1f
+        if (tail == 0 && !hasDarkFrame) return 1f
 
         val shapeBitmap = createBitmap(size, size)
         Canvas(shapeBitmap).drawPath(shape, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
@@ -1229,7 +1277,8 @@ class IconRenderer(context: Context) {
                     if (Color.alpha(shapePixels[y * size + x]) <= 8) continue
                     val sx = ((x + 0.5f - center) / scale + center).toInt()
                     val sy = ((y + 0.5f - center) / scale + center).toInt()
-                    if (sx !in 0 until size || sy !in 0 until size || outside[sy * size + sx]) return false
+                    val sourceIndex = if (sx in 0 until size && sy in 0 until size) sy * size + sx else -1
+                    if (sourceIndex < 0 || outside[sourceIndex] || (hasDarkFrame && darkFrame[sourceIndex])) return false
                 }
             }
             return true
@@ -1400,12 +1449,14 @@ class IconRenderer(context: Context) {
         packScale: Float,
         hasBack: Boolean,
         preservePackIcon: Boolean = false,
-        backgroundScale: Float = 1f
+        backgroundScale: Float = 1f,
+        sourceScale: Float = 1f
     ) {
-        // A finished icon from a pack keeps its full source frame.
+        // A finished icon from a pack keeps its frame unless its dark edge frame
+        // must be cropped to let the actual artwork fill the selected shape.
         // Other icons retain IconViewer sizing and Normalize icon size.
         val fraction = when {
-            preservePackIcon -> 1f
+            preservePackIcon -> sourceScale.coerceAtLeast(1f)
             hasBack -> packScale.coerceIn(0.3f, 1f)
             containsAdaptiveIcon(source) -> 1f
             else -> asIsFraction(source)
