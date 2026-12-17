@@ -132,7 +132,14 @@ class IconRenderer(context: Context) {
             val oldSourceBounds = Rect(source.bounds)
             try {
                 source.setBounds(0, 0, size, size)
-                drawDrawableWithoutAdaptiveMask(Canvas(sourceBitmap), source)
+                val sourceCanvas = Canvas(sourceBitmap)
+                if (source is AdaptiveIconDrawable) {
+                    // The iconback replaces the adaptive background.
+                    // Keep only the app foreground to prevent a nested background.
+                    source.foreground?.draw(sourceCanvas) ?: source.draw(sourceCanvas)
+                } else {
+                    drawDrawableWithoutAdaptiveMask(sourceCanvas, source)
+                }
             } finally {
                 source.bounds = oldSourceBounds
             }
@@ -198,7 +205,13 @@ class IconRenderer(context: Context) {
         val oldSourceBounds = Rect(source.bounds)
         try {
             source.setBounds(0, 0, size, size)
-            drawDrawableWithoutAdaptiveMask(sourceCanvas, source)
+            if (decoration?.backs?.isNotEmpty() == true && source is AdaptiveIconDrawable) {
+                // The iconback replaces the adaptive background.
+                // Keep only the app foreground to prevent a nested background.
+                source.foreground?.draw(sourceCanvas) ?: source.draw(sourceCanvas)
+            } else {
+                drawDrawableWithoutAdaptiveMask(sourceCanvas, source)
+            }
         } finally {
             source.bounds = oldSourceBounds
         }
@@ -1468,7 +1481,8 @@ class IconRenderer(context: Context) {
         val drawnSize = (iconSizePx * fraction).roundToInt()
         val offset = (iconSizePx - drawnSize) / 2
         source.setBounds(offset, offset, offset + drawnSize, offset + drawnSize)
-        drawDrawableWithoutAdaptiveMask(canvas, source)
+        // SYSTEM keeps the drawable's own platform mask and complete pack composition.
+        source.draw(canvas)
     }
 
     private fun drawShapedBase(canvas: Canvas, source: Drawable, packScale: Float, hasBack: Boolean, fillScale: Float? = null) {
