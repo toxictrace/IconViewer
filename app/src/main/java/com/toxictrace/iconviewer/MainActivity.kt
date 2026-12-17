@@ -442,7 +442,10 @@ private fun loadApps(context: Context): List<AppRow> {
         pm.getInstalledApplications(0)
     }
     return installed.asSequence()
-        .filter { it.packageName != context.packageName }
+        .filter { info ->
+            info.packageName != context.packageName &&
+                info.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0
+        }
         .map { info ->
             val launch = pm.getLaunchIntentForPackage(info.packageName)
             AppRow(pm.getApplicationLabel(info).toString(), info.packageName, info, launch?.component?.className.orEmpty())
