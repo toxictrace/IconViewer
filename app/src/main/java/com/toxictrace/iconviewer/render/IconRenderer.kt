@@ -132,14 +132,7 @@ class IconRenderer(context: Context) {
             val oldSourceBounds = Rect(source.bounds)
             try {
                 source.setBounds(0, 0, size, size)
-                val sourceCanvas = Canvas(sourceBitmap)
-                if (source is AdaptiveIconDrawable) {
-                    // The iconback replaces the adaptive background.
-                    // Keep only the app foreground to prevent a nested background.
-                    source.foreground?.draw(sourceCanvas) ?: source.draw(sourceCanvas)
-                } else {
-                    drawDrawableWithoutAdaptiveMask(sourceCanvas, source)
-                }
+                drawDrawableWithoutAdaptiveMask(Canvas(sourceBitmap), source)
             } finally {
                 source.bounds = oldSourceBounds
             }
@@ -151,19 +144,10 @@ class IconRenderer(context: Context) {
             } finally {
                 systemPackBack.bounds = oldBackBounds
             }
-            val colorSourceBitmap = createBitmap(size, size)
-            drawDrawableWithoutAdaptiveMask(Canvas(colorSourceBitmap), source)
-            val plateColor = legacyPlateColor(colorSourceBitmap)
-            colorSourceBitmap.recycle()
-            // Restore Supernova's dominant-colour treatment of iconback.
-            val tintedBack = tintIconBack(backBitmap, plateColor)
-            val opaqueBack = extendIconBackEdges(tintedBack)
-            // Fill transparent plate pixels with the sampled backing colour.
-            canvas.drawColor(plateColor)
-            canvas.drawBitmap(opaqueBack, 0f, 0f, null)
+            val tintedBack = tintIconBack(backBitmap, legacyPlateColor(sourceBitmap))
+            canvas.drawBitmap(tintedBack, 0f, 0f, null)
             backBitmap.recycle()
             tintedBack.recycle()
-            opaqueBack.recycle()
 
             val packScale = decoration.scale.takeIf { it > 0f } ?: 1f
             val systemForegroundPath =
@@ -210,21 +194,12 @@ class IconRenderer(context: Context) {
         val oldSourceBounds = Rect(source.bounds)
         try {
             source.setBounds(0, 0, size, size)
-            if (decoration?.backs?.isNotEmpty() == true && source is AdaptiveIconDrawable) {
-                // The iconback replaces the adaptive background.
-                // Keep only the app foreground to prevent a nested background.
-                source.foreground?.draw(sourceCanvas) ?: source.draw(sourceCanvas)
-            } else {
-                drawDrawableWithoutAdaptiveMask(sourceCanvas, source)
-            }
+            drawDrawableWithoutAdaptiveMask(sourceCanvas, source)
         } finally {
             source.bounds = oldSourceBounds
         }
 
-        val colorSourceBitmap = createBitmap(size, size)
-        drawDrawableWithoutAdaptiveMask(Canvas(colorSourceBitmap), source)
-        val plateColor = legacyPlateColor(colorSourceBitmap)
-        colorSourceBitmap.recycle()
+        val plateColor = legacyPlateColor(sourceBitmap)
         // SYSTEM follows the active pack's iconmask when one is supplied.
         // Its inverse alpha is applied to the complete generated composition below.
         val packMask = decoration?.mask?.takeIf { shape == IconShape.SYSTEM }
@@ -246,11 +221,10 @@ class IconRenderer(context: Context) {
         val shapeSave = canvas.save()
         if (!usesPackMask) canvas.clipPath(platePath)
 
-        // Fill the complete plate before drawing iconback.
-        // Pack backgrounds can be translucent, so the icon card must not show through.
-        if (usesPackMask) {
-            canvas.drawColor(plateColor)
-        } else {
+        // With a pack mask, SYSTEM must use the pack's own background composition.
+        // Other shapes keep the generated icon's existing dominant-color plate.
+        val hasPackBack = decoration?.backs?.firstOrNull()?.drawable != null
+        if (!usesPackMask && !hasPackBack) {
             canvas.drawPath(
                 platePath,
                 Paint(Paint.ANTI_ALIAS_FLAG).apply { color = plateColor }
@@ -273,9 +247,8 @@ class IconRenderer(context: Context) {
             canvas.save()
             canvas.clipPath(platePath)
             val tintedBack = tintIconBack(backBitmap, plateColor)
-            val opaqueBack = extendIconBackEdges(tintedBack)
             canvas.drawBitmap(
-                opaqueBack,
+                tintedBack,
                 null,
                 RectF(offset, offset, offset + drawnSize, offset + drawnSize),
                 Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
@@ -284,7 +257,6 @@ class IconRenderer(context: Context) {
             )
             canvas.restore()
             tintedBack.recycle()
-            opaqueBack.recycle()
             backBitmap.recycle()
         }
 
@@ -1066,60 +1038,6 @@ class IconRenderer(context: Context) {
         }
     }
 
-
-    // Extend iconback edge colours through transparent pixels.
-    // This prevents the dark plate from appearing as gaps around pack backgrounds.
-    private fun extendIconBackEdges(bitmap: Bitmap): Bitmap {
-        val width = bitmap.width
-        val height = bitmap.height
-        val count = width * height
-        val pixels = IntArray(count)
-        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-        val nearest = IntArray(count) { -1 }
-        val queue = IntArray(count)
-        var head = 0
-        var tail = 0
-
-        for (index in pixels.indices) {
-            if (Color.alpha(pixels[index]) >= 250) {
-                nearest[index] = index
-                queue[tail++] = index
-            }
-        }
-        if (tail == 0) return bitmap.copy(Bitmap.Config.ARGB_8888, true)
-
-        while (head < tail) {
-            val index = queue[head++]
-            val x = index % width
-            val y = index / width
-            val source = nearest[index]
-            if (x > 0) {
-                val next = index - 1
-                if (nearest[next] == -1) { nearest[next] = source; queue[tail++] = next }
-            }
-            if (x + 1 < width) {
-                val next = index + 1
-                if (nearest[next] == -1) { nearest[next] = source; queue[tail++] = next }
-            }
-            if (y > 0) {
-                val next = index - width
-                if (nearest[next] == -1) { nearest[next] = source; queue[tail++] = next }
-            }
-            if (y + 1 < height) {
-                val next = index + width
-                if (nearest[next] == -1) { nearest[next] = source; queue[tail++] = next }
-            }
-        }
-
-        for (index in pixels.indices) {
-            val source = nearest[index]
-            if (source >= 0) pixels[index] = pixels[source] or (0xFF shl 24)
-        }
-        return createBitmap(width, height).also {
-            it.setPixels(pixels, 0, width, 0, 0, width, height)
-        }
-    }
-
     // Pick the most common opaque non-white colour for a Legacy plate.
     // Quantized buckets combine nearby shades instead of counting RGB noise.
     private fun legacyPlateColor(bitmap: Bitmap): Int {
@@ -1327,15 +1245,9 @@ class IconRenderer(context: Context) {
         val testCanvas = Canvas(testBitmap)
         val shapePixels = IntArray(size * size)
         val backPixels = IntArray(size * size)
-        val sourcePixels = IntArray(back.width * back.height)
         shapeBitmap.getPixels(shapePixels, 0, size, 0, 0, size, size)
-        back.getPixels(sourcePixels, 0, back.width, 0, 0, back.width, back.height)
-
-        // Transparent and weakly covered edge pixels must not count as a filled iconback.
-        val maxAlpha = sourcePixels.maxOfOrNull(Color::alpha) ?: 0
-        val minimumCoverage = (maxAlpha * 0.94f).roundToInt().coerceAtLeast(8)
         var scale = 1f
-        while (scale <= 4f) {
+        while (scale <= 3f) {
             testBitmap.eraseColor(Color.TRANSPARENT)
             val drawnSize = size * scale
             val offset = (size - drawnSize) / 2f
@@ -1348,9 +1260,7 @@ class IconRenderer(context: Context) {
             testBitmap.getPixels(backPixels, 0, size, 0, 0, size, size)
             var covered = true
             for (index in shapePixels.indices) {
-                if (Color.alpha(shapePixels[index]) > 8 &&
-                    Color.alpha(backPixels[index]) < minimumCoverage
-                ) {
+                if (Color.alpha(shapePixels[index]) > 8 && Color.alpha(backPixels[index]) < 8) {
                     covered = false
                     break
                 }
@@ -1360,11 +1270,11 @@ class IconRenderer(context: Context) {
                 testBitmap.recycle()
                 return scale
             }
-            scale += 0.025f
+            scale += 0.05f
         }
         shapeBitmap.recycle()
         testBitmap.recycle()
-        return 4f
+        return 3f
     }
 
     // A neutral plate - rounded, or cut to a chosen shape - with the icon
@@ -1491,8 +1401,7 @@ class IconRenderer(context: Context) {
         val drawnSize = (iconSizePx * fraction).roundToInt()
         val offset = (iconSizePx - drawnSize) / 2
         source.setBounds(offset, offset, offset + drawnSize, offset + drawnSize)
-        // SYSTEM keeps the drawable's own platform mask and complete pack composition.
-        source.draw(canvas)
+        drawDrawableWithoutAdaptiveMask(canvas, source)
     }
 
     private fun drawShapedBase(canvas: Canvas, source: Drawable, packScale: Float, hasBack: Boolean, fillScale: Float? = null) {
