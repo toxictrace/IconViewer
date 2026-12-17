@@ -57,30 +57,30 @@ class IconRenderer(context: Context) {
         val output = createBitmap(size, size)
         val canvas = Canvas(output)
         val selectedMask = shape.pathFor(size.toFloat(), customShape)
-            ?: if (containsAdaptiveIcon(source)) adaptiveMask(source, size) else null
+            ?: if (containsAdaptiveIcon(source)) adaptiveMask(source, size) else defaultSystemMask(size)
         val back = decoration?.backs?.firstOrNull()?.drawable
         val scale = decoration?.scale?.takeIf { it > 0f } ?: 1f
+        val sourceBounds = captureBounds(source)
 
-        val saved = canvas.save()
-        if (selectedMask != null) canvas.clipPath(selectedMask)
         try {
-            back?.let { drawAtFullBounds(canvas, it, size) }
+            if (back != null) {
+                drawShapedBackground(canvas, back, selectedMask, size)
+            }
 
-            val sourceBounds = captureBounds(source)
-            try {
-                val fraction = when {
-                    preservePackIcon -> 1f
-                    back != null -> scale.coerceIn(0.3f, 1f)
-                    containsAdaptiveIcon(source) -> 1f
-                    fillPackArtworkToShape && selectedMask != null -> 1f
-                    normalizeSize -> IconNormalizer.scale(source, size)
-                    else -> LEGACY_INSET
-                }
-                val drawnSize = (size * fraction).roundToInt().coerceAtLeast(1)
-                val inset = (size - drawnSize) / 2
-                source.setBounds(inset, inset, inset + drawnSize, inset + drawnSize)
+            val fraction = when {
+                preservePackIcon -> 1f
+                back != null -> scale.coerceIn(0.3f, 1f)
+                containsAdaptiveIcon(source) -> 1f
+                fillPackArtworkToShape && selectedMask != null -> 1f
+                normalizeSize -> IconNormalizer.scale(source, size)
+                else -> LEGACY_INSET
+            }
+            val drawnSize = (size * fraction).roundToInt().coerceAtLeast(1)
+            val inset = (size - drawnSize) / 2
+            source.setBounds(inset, inset, inset + drawnSize, inset + drawnSize)
 
-                if (glass != IconGlass.OFF && back == null) {
+            when {
+                glass != IconGlass.OFF && back == null -> {
                     val glassMask = selectedMask ?: legacyGlassMask(size)
                     glassPainter.drawIcon(
                         canvas,
@@ -89,17 +89,23 @@ class IconRenderer(context: Context) {
                         glass,
                         if (containsAdaptiveIcon(source)) AdaptiveIconDrawable.getExtraInsetFraction() else 0f
                     )
-                } else {
-                    drawWithoutAdaptiveMask(canvas, source)
                 }
-            } finally {
-                restoreBounds(sourceBounds)
+                containsAdaptiveIcon(source) -> {
+                    drawAdaptiveWithShapedBackground(canvas, source, selectedMask, size, drawBackground = back == null)
+                }
+                back != null || preservePackIcon -> drawWithoutAdaptiveMask(canvas, source)
+                else -> {
+                    val save = canvas.save()
+                    canvas.clipPath(selectedMask)
+                    drawWithoutAdaptiveMask(canvas, source)
+                    canvas.restoreToCount(save)
+                }
             }
 
             decoration?.mask?.let { applyPackCutout(canvas, it, size) }
             decoration?.upon?.let { drawAtFullBounds(canvas, it, size) }
         } finally {
-            canvas.restoreToCount(saved)
+            restoreBounds(sourceBounds)
         }
 
         return finish(output, if (glass == IconGlass.OFF) selectedMask else null)
@@ -112,51 +118,56 @@ class IconRenderer(context: Context) {
         customShape: CustomShapeSpec?,
         glass: IconGlass = IconGlass.OFF
     ): Drawable {
-        val backs = decoration?.backs.orEmpty()
-        if (backs.isEmpty()) {
-            return render(source, decoration, shape, customShape, glass)
-        }
-
         val size = iconSizePx
+        val backs = decoration?.backs.orEmpty()
+        if (backs.isEmpty()) return render(source, decoration, shape, customShape, glass)
+
+        val selectedMask = shape.pathFor(size.toFloat(), customShape) ?: defaultSystemMask(size)
         val output = createBitmap(size, size)
         val canvas = Canvas(output)
-        val selectedMask = shape.pathFor(size.toFloat(), customShape)
-        val back = backs.first().drawable
-        val scale = decoration?.scale?.takeIf { it > 0f } ?: 1f
-
-        val saved = canvas.save()
-        if (selectedMask != null) canvas.clipPath(selectedMask)
+        val sourceBitmap = drawableBitmap(source, size)
         try {
-            drawAtFullBounds(canvas, back, size)
+            val sourcePixels = IntArray(size * size)
+            sourceBitmap.getPixels(sourcePixels, 0, size, 0, 0, size, size)
+            val plateColor = legacyPlateColor(sourcePixels)
+            val back = selectIconBack(backs, plateColor) ?: backs.first().drawable
 
-            val sourceBitmap = drawableBitmap(source, size)
-            val safeFraction = minOf(
-                PACK_CONTENT,
-                scale.coerceIn(0.05f, 1f),
-                selectedMask?.let { inscribedCircleFraction(it, size) } ?: PACK_CONTENT
-            )
-            val diameter = size * safeFraction
+            // The selected shape clips only the pack background.
+            drawShapedBackground(canvas, back, selectedMask, size)
+
+            // Artwork has its own safe zone and is never clipped by the selected shape.
+            val packScale = decoration?.scale?.takeIf { it > 0f } ?: 1f
+            val artworkFraction = minOf(PACK_CONTENT, packScale.coerceIn(0.05f, 1f))
+            val diameter = size * artworkFraction
             val inset = (size - diameter) / 2f
-            val circle = Path().apply {
+            val artworkCircle = Path().apply {
                 addCircle(size / 2f, size / 2f, diameter / 2f, Path.Direction.CW)
             }
-            canvas.save()
-            canvas.clipPath(circle)
+            val save = canvas.save()
+            canvas.clipPath(artworkCircle)
             canvas.drawBitmap(
                 sourceBitmap,
                 null,
                 RectF(inset, inset, size - inset, size - inset),
                 BITMAP_PAINT
             )
-            canvas.restore()
-            sourceBitmap.recycle()
+            canvas.restoreToCount(save)
 
-            decoration?.mask?.let { applyPackCutout(canvas, it, size) }
-            decoration?.upon?.let { drawAtFullBounds(canvas, it, size) }
+            if (glass != IconGlass.OFF) {
+                val glassSave = canvas.save()
+                canvas.clipPath(artworkCircle)
+                glassPainter.drawPane(canvas, glass, plateColor, size, size)
+                canvas.restoreToCount(glassSave)
+                glassPainter.drawEdge(canvas, artworkCircle, glass, size, size)
+            }
+
+            // Preserve the existing IconMask alpha-cutout convention.
+            decoration.mask?.let { applyPackCutout(canvas, it, size) }
+            decoration.upon?.let { drawAtFullBounds(canvas, it, size) }
         } finally {
-            canvas.restoreToCount(saved)
+            sourceBitmap.recycle()
         }
-        return finish(output, null)
+        return finish(output, selectedMask)
     }
 
     fun renderPicture(
@@ -410,6 +421,88 @@ class IconRenderer(context: Context) {
             drawable.draw(canvas)
         } finally {
             drawable.bounds = old
+        }
+    }
+
+    private fun drawShapedBackground(
+        canvas: Canvas,
+        background: Drawable,
+        shape: Path,
+        size: Int
+    ) {
+        val save = canvas.save()
+        canvas.clipPath(shape)
+        drawAtFullBounds(canvas, background, size)
+        canvas.restoreToCount(save)
+    }
+
+    private fun selectIconBack(backs: List<IconPackBack>, targetColor: Int): Drawable? =
+        backs.minByOrNull { back ->
+            back.color?.let { iconBackColorDistance(it, targetColor) } ?: Long.MAX_VALUE
+        }?.drawable
+
+    private fun iconBackColorDistance(first: Int, second: Int): Long {
+        val redMean = (Color.red(first) + Color.red(second)) / 2
+        val red = Color.red(first) - Color.red(second)
+        val green = Color.green(first) - Color.green(second)
+        val blue = Color.blue(first) - Color.blue(second)
+        return (((512 + redMean) * red * red) shr 8).toLong() +
+            4L * green * green +
+            (((767 - redMean) * blue * blue) shr 8).toLong()
+    }
+
+    private fun drawAdaptiveWithShapedBackground(
+        canvas: Canvas,
+        source: Drawable,
+        shape: Path,
+        size: Int,
+        drawBackground: Boolean
+    ) {
+        when (source) {
+            is AdaptiveIconDrawable -> {
+                val bounds = Rect(source.bounds).takeIf { !it.isEmpty } ?: Rect(0, 0, size, size)
+                val bleed = (maxOf(bounds.width(), bounds.height()) *
+                    AdaptiveIconDrawable.getExtraInsetFraction()).roundToInt()
+                val layerBounds = Rect(
+                    bounds.left - bleed,
+                    bounds.top - bleed,
+                    bounds.right + bleed,
+                    bounds.bottom + bleed
+                )
+                val background = source.background
+                val foreground = source.foreground
+                val oldBackground = background?.let { Rect(it.bounds) }
+                val oldForeground = foreground?.let { Rect(it.bounds) }
+                try {
+                    if (drawBackground) background?.let {
+                        val save = canvas.save()
+                        canvas.clipPath(shape)
+                        it.bounds = layerBounds
+                        drawWithoutAdaptiveMask(canvas, it)
+                        canvas.restoreToCount(save)
+                    }
+                    foreground?.let {
+                        it.bounds = layerBounds
+                        drawWithoutAdaptiveMask(canvas, it)
+                    }
+                } finally {
+                    if (background != null && oldBackground != null) background.bounds = oldBackground
+                    if (foreground != null && oldForeground != null) foreground.bounds = oldForeground
+                }
+            }
+            is DrawableWrapper -> {
+                val child = source.drawable
+                if (child == null) drawWithoutAdaptiveMask(canvas, source)
+                else drawAdaptiveWithShapedBackground(canvas, child, shape, size, drawBackground)
+            }
+            is LayerDrawable -> {
+                for (index in 0 until source.numberOfLayers) {
+                    drawAdaptiveWithShapedBackground(
+                        canvas, source.getDrawable(index), shape, size, drawBackground
+                    )
+                }
+            }
+            else -> drawWithoutAdaptiveMask(canvas, source)
         }
     }
 
