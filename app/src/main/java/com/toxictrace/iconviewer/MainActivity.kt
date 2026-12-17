@@ -682,6 +682,10 @@ private fun describePackDrawable(drawable: Drawable, depth: Int = 0): String = b
     appendLine("${indent}Bounds: ${drawable.bounds.flattenToString()}")
     when (drawable) {
         is BitmapDrawable -> {
+            appendLine("${indent}Bitmap drawable target density: ${drawable.targetDensity}")
+            appendLine("${indent}Bitmap drawable gravity: ${drawable.gravity}")
+            appendLine("${indent}Bitmap drawable filter bitmap: ${drawable.isFilterBitmap}")
+            appendLine("${indent}Bitmap drawable anti alias: ${drawable.isAntiAlias}")
             appendLine("${indent}Bitmap:")
             append(describeBitmapPixels("${indent}BITMAP", drawable.bitmap, indent))
         }
@@ -717,7 +721,13 @@ private fun inspectPackDrawableBitmaps(drawable: Drawable): String = buildString
         appendLine("${indent}Intrinsic: ${node.intrinsicWidth}x${node.intrinsicHeight}")
         appendLine("${indent}Bounds: ${node.bounds.flattenToString()}")
         when (node) {
-            is BitmapDrawable -> append(describeBitmapPixels("${path} BITMAP", node.bitmap, indent))
+            is BitmapDrawable -> {
+                appendLine("${indent}Bitmap drawable target density: ${node.targetDensity}")
+                appendLine("${indent}Bitmap drawable gravity: ${node.gravity}")
+                appendLine("${indent}Bitmap drawable filter bitmap: ${node.isFilterBitmap}")
+                appendLine("${indent}Bitmap drawable anti alias: ${node.isAntiAlias}")
+                append(describeBitmapPixels("${path} BITMAP", node.bitmap, indent))
+            }
             is AdaptiveIconDrawable -> {
                 node.background?.let { visit(it, "${path} / adaptive background", depth + 1) }
                 node.foreground?.let { visit(it, "${path} / adaptive foreground", depth + 1) }
@@ -773,6 +783,11 @@ private fun describeBitmapPixels(
     var darkEdgePixels = 0
     var nonBlackTransparent = 0
     var nonBlackLowAlpha = 0
+    var nearOpaqueMatches = 0
+    var nearOpaqueRgbDeltaTotal = 0L
+    var nearOpaqueRgbDeltaMax = 0
+    val nearOpaqueRgb = HashMap<Int, Int>()
+    val nearOpaqueSamples = ArrayList<String>()
 
     fun bucket(alpha: Int): Int = when {
         alpha == 0 -> 0
@@ -815,6 +830,40 @@ private fun describeBitmapPixels(
 
         val x = index % width
         val y = index / width
+        if (alpha <= 64) {
+            var nearestColor = 0
+            var nearestDistanceSquared = Int.MAX_VALUE
+            for (radius in 1..3) {
+                for (dy in -radius..radius) {
+                    for (dx in -radius..radius) {
+                        if (maxOf(kotlin.math.abs(dx), kotlin.math.abs(dy)) != radius) continue
+                        val nx = x + dx
+                        val ny = y + dy
+                        if (nx !in 0 until width || ny !in 0 until height) continue
+                        val candidate = pixels[ny * width + nx]
+                        if (Color.alpha(candidate) != 255) continue
+                        val distanceSquared = dx * dx + dy * dy
+                        if (distanceSquared < nearestDistanceSquared) {
+                            nearestDistanceSquared = distanceSquared
+                            nearestColor = candidate
+                        }
+                    }
+                }
+                if (nearestDistanceSquared != Int.MAX_VALUE) break
+            }
+            if (nearestDistanceSquared != Int.MAX_VALUE) {
+                nearOpaqueMatches++
+                val delta = kotlin.math.abs(Color.red(color) - Color.red(nearestColor)) +
+                    kotlin.math.abs(Color.green(color) - Color.green(nearestColor)) +
+                    kotlin.math.abs(Color.blue(color) - Color.blue(nearestColor))
+                nearOpaqueRgbDeltaTotal += delta
+                nearOpaqueRgbDeltaMax = maxOf(nearOpaqueRgbDeltaMax, delta)
+                add(nearOpaqueRgb, nearestColor)
+                if (nearOpaqueSamples.size < 16) {
+                    nearOpaqueSamples += "($x,$y) A=$alpha RGB=${colorName(color)} nearest=${colorName(nearestColor)} delta=$delta"
+                }
+            }
+        }
         var transition = false
         for (dy in -1..1) {
             for (dx in -1..1) {
@@ -850,6 +899,10 @@ private fun describeBitmapPixels(
     appendLine("${indent}A=1..64 pixels with non-black RGB: ${nonBlackLowAlpha}")
     appendLine("${indent}Low-alpha RGB top colors: ${topColors(lowAlphaRgb)}")
     appendLine("${indent}Low-alpha RGB samples: ${lowAlphaSamples.ifEmpty { listOf("none") }.joinToString("; ")}")
+    appendLine("${indent}A=0..64 pixels with opaque neighbor within 3px: ${nearOpaqueMatches}")
+    appendLine("${indent}RGB delta vs nearest opaque neighbor, total/max: ${nearOpaqueRgbDeltaTotal}/${nearOpaqueRgbDeltaMax}")
+    appendLine("${indent}Nearest opaque neighbor RGB top colors: ${topColors(nearOpaqueRgb)}")
+    appendLine("${indent}Nearest opaque neighbor samples: ${nearOpaqueSamples.ifEmpty { listOf("none") }.joinToString("; ")}")
     appendLine("${indent}Antialiased transition pixels: ${edgePixels}")
     appendLine("${indent}Near-black transition pixels (RGB channels <=24): ${darkEdgePixels}")
     appendLine("${indent}Transition RGB top colors: ${topColors(edgeRgb)}")
