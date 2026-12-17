@@ -1271,7 +1271,6 @@ class IconRenderer(context: Context) {
             darkFramePixels >= size * size / 100 &&
             darkFramePixels <= size * size * 40 / 100
         sourceBitmap.recycle()
-        if (!hasDarkFrame) return 1f
 
         val shapeBitmap = createBitmap(size, size)
         Canvas(shapeBitmap).drawPath(shape, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
