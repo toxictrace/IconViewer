@@ -811,8 +811,8 @@ class IconRenderer(context: Context) {
         // Clipping only app artwork leaves a round iconback visible.
         val save = canvas.save()
         try {
-            // SYSTEM masks adaptive icons and pack compositions.
-            // Plain legacy icons remain unmasked unless a shape was selected.
+            // SYSTEM masks the app artwork, not the IconBack supplied by the pack.
+            // A user-selected shape clips both layers.
             val outerShape = shapePath ?: if (
                 forceSystemShape || containsAdaptiveIcon(source) || decoration != null
             ) {
@@ -823,7 +823,7 @@ class IconRenderer(context: Context) {
             } else {
                 null
             }
-            outerShape?.let(canvas::clipPath)
+            if (shapePath != null) canvas.clipPath(shapePath)
 
             val sourceColor = fallbackPlateColor ?: if (decoration?.backs.orEmpty().isNotEmpty()) {
                 drawableDominantColor(source)
@@ -833,12 +833,13 @@ class IconRenderer(context: Context) {
             val back = decoration?.backs?.takeIf { it.isNotEmpty() }
                 ?.let { selectIconBack(it, sourceColor) }
             back?.let { iconBack ->
-                val backShape = outerShape ?: shapePath
-                    ?: glassPainter.systemMask(
-                        AdaptiveIconDrawable(Color.BLACK.toDrawable(), null),
-                        iconSizePx
-                    )
-                val backScale = packArtworkCoverScale(iconBack, backShape)
+                // SYSTEM keeps the pack's original IconBack geometry and scale.
+                // Other selected shapes use proportional cover scaling.
+                val backScale = if (shapePath == null) {
+                    1f
+                } else {
+                    packArtworkCoverScale(iconBack, shapePath)
+                }
                 val backInset = iconSizePx * (1f - backScale) / 2f
                 val backBitmap = createBitmap(iconSizePx, iconSizePx)
                 val oldBounds = Rect(iconBack.bounds)
@@ -861,6 +862,9 @@ class IconRenderer(context: Context) {
                 )
                 backBitmap.recycle()
             }
+
+            // Apply the system mask only after drawing IconBack.
+            if (shapePath == null) outerShape?.let(canvas::clipPath)
 
             if (back == null && fallbackPlateColor != null) {
                 val plateShape = outerShape ?: shapePath
