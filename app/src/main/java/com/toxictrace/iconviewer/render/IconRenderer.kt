@@ -1119,62 +1119,62 @@ class IconRenderer(context: Context) {
             if (y + 1 < size) addTransparent(index + size)
         }
 
-        // Some packs bake a solid outline into otherwise opaque IconBack images.
-        // Detect a uniform perimeter by its colour consistency, not by darkness.
-        fun averageColor(indices: List<Int>): Int {
-            var red = 0L
-            var green = 0L
-            var blue = 0L
-            var count = 0L
-            for (index in indices) {
-                val color = pixels[index]
-                if (Color.alpha(color) <= 8) continue
-                red += Color.red(color)
-                green += Color.green(color)
-                blue += Color.blue(color)
-                count++
-            }
-            if (count == 0L) return Color.TRANSPARENT
-            return Color.rgb(
-                (red / count).toInt(),
-                (green / count).toInt(),
-                (blue / count).toInt()
-            )
-        }
+        // Detect edge bands independently on all four sides.
+        // Compare each edge with progressively deeper pixels at matching positions.
+        // This also handles non-uniform frames and frames with different side widths.
         fun colorDistanceSquared(first: Int, second: Int): Int {
             val red = Color.red(first) - Color.red(second)
             val green = Color.green(first) - Color.green(second)
             val blue = Color.blue(first) - Color.blue(second)
             return red * red + green * green + blue * blue
         }
-        var detectedFrame = 0
-        for (thickness in 1..(size / 10).coerceAtLeast(1)) {
-            val border = ArrayList<Int>()
-            val inner = ArrayList<Int>()
-            for (y in 0 until size) {
-                for (x in 0 until size) {
-                    val edgeDistance = minOf(x, y, size - 1 - x, size - 1 - y)
-                    val index = y * size + x
-                    if (edgeDistance < thickness) border += index
-                    else if (edgeDistance == thickness) inner += index
+
+        fun edgeIndex(side: Int, depth: Int, along: Int): Int = when (side) {
+            0 -> along * size + depth
+            1 -> along * size + size - 1 - depth
+            2 -> depth * size + along
+            else -> (size - 1 - depth) * size + along
+        }
+
+        fun detectEdgeInset(side: Int): Int {
+            val maxDepth = (size / 10).coerceAtLeast(1)
+            val firstAlong = size / 5
+            val lastAlong = size - firstAlong
+            val sampleCount = (lastAlong - firstAlong).coerceAtLeast(1)
+            for (depth in 1..maxDepth) {
+                var changed = 0
+                var compared = 0
+                var totalDistance = 0L
+                for (along in firstAlong until lastAlong) {
+                    val edge = pixels[edgeIndex(side, 0, along)]
+                    val inner = pixels[edgeIndex(side, depth, along)]
+                    if (Color.alpha(edge) <= 8 || Color.alpha(inner) <= 8) continue
+                    val distance = colorDistanceSquared(edge, inner)
+                    compared++
+                    totalDistance += distance.toLong()
+                    if (distance >= 900) changed++
+                }
+                if (compared < sampleCount * 0.7f) continue
+                val changedFraction = changed.toFloat() / compared
+                val averageDistance = totalDistance.toFloat() / compared
+                if (changedFraction >= 0.65f && averageDistance >= 1600f) {
+                    return depth
                 }
             }
-            val borderColor = averageColor(border)
-            val innerColor = averageColor(inner)
-            if (borderColor == Color.TRANSPARENT || innerColor == Color.TRANSPARENT) continue
-            val borderVariance = border.asSequence()
-                .filter { Color.alpha(pixels[it]) > 8 }
-                .map { colorDistanceSquared(pixels[it], borderColor) }
-                .average()
-            val contrast = colorDistanceSquared(borderColor, innerColor)
-            if (borderVariance <= 900.0 && contrast >= 1600) {
-                detectedFrame = thickness
-            }
+            return 0
         }
-        if (detectedFrame > 0) {
+
+        val edgeInsets = IntArray(4) { detectEdgeInset(it) }
+        val leftInset = edgeInsets[0]
+        val rightInset = edgeInsets[1]
+        val topInset = edgeInsets[2]
+        val bottomInset = edgeInsets[3]
+        if (leftInset + rightInset + topInset + bottomInset > 0) {
             for (y in 0 until size) {
                 for (x in 0 until size) {
-                    if (minOf(x, y, size - 1 - x, size - 1 - y) < detectedFrame) {
+                    if (x < leftInset || x >= size - rightInset ||
+                        y < topInset || y >= size - bottomInset
+                    ) {
                         outside[y * size + x] = true
                     }
                 }
