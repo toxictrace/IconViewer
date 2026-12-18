@@ -833,13 +833,21 @@ class IconRenderer(context: Context) {
             val back = decoration?.backs?.takeIf { it.isNotEmpty() }
                 ?.let { selectIconBack(it, sourceColor) }
             back?.let { iconBack ->
-                // Draw IconBack at its native full-frame bounds, as in Supernova.
-                // The selected shape clips the drawable without rescaling its artwork.
+                // Cover the selected shape and crop the pack's outer edge evenly.
+                // Keep the scale uniform so IconBack is never stretched.
+                val backScale = if (shapePath == null) {
+                    1f
+                } else {
+                    maxOf(1.08f, packArtworkCoverScale(iconBack, shapePath))
+                }
                 val oldBounds = Rect(iconBack.bounds)
+                val saveBack = canvas.save()
                 try {
+                    canvas.scale(backScale, backScale, iconSizePx / 2f, iconSizePx / 2f)
                     iconBack.setBounds(0, 0, iconSizePx, iconSizePx)
                     iconBack.draw(canvas)
                 } finally {
+                    canvas.restoreToCount(saveBack)
                     iconBack.bounds = oldBounds
                 }
             }
