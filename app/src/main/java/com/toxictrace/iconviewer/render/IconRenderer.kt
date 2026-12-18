@@ -157,7 +157,7 @@ class IconRenderer(context: Context) {
             canvas.drawBitmap(
                 backBitmap,
                 null,
-                RectF(-backInset, -backInset, size + backInset, size + backInset),
+                RectF(backInset, backInset, size - backInset, size - backInset),
                 Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             )
             canvas.restore()
@@ -266,7 +266,7 @@ class IconRenderer(context: Context) {
             canvas.drawBitmap(
                 backBitmap,
                 null,
-                RectF(-backInset, -backInset, size + backInset, size + backInset),
+                RectF(backInset, backInset, size - backInset, size - backInset),
                 Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             )
             canvas.restore()
@@ -986,10 +986,10 @@ class IconRenderer(context: Context) {
                     backBitmap,
                     null,
                     RectF(
-                        -backInset,
-                        -backInset,
-                        iconSizePx + backInset,
-                        iconSizePx + backInset
+                        backInset,
+                        backInset,
+                        iconSizePx - backInset,
+                        iconSizePx - backInset
                     ),
                     Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
                 )
