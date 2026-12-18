@@ -1115,55 +1115,6 @@ class IconRenderer(context: Context) {
             if (y + 1 < size) addTransparent(index + size)
         }
 
-        val transparentPixels = tail
-
-        // Some packs bake a dark opaque frame around the actual square artwork.
-        // Treat only a thin, edge-connected dark component as removable framing.
-        val darkFrame = BooleanArray(size * size)
-        head = 0
-        tail = 0
-        var touchesTop = false
-        var touchesBottom = false
-        var touchesLeft = false
-        var touchesRight = false
-        fun isDarkFramePixel(index: Int): Boolean {
-            if (Color.alpha(pixels[index]) <= 8) return false
-            val color = pixels[index]
-            val luminance = 0.213f * Color.red(color) +
-                0.715f * Color.green(color) + 0.072f * Color.blue(color)
-            return luminance <= 88f
-        }
-        fun addDark(index: Int) {
-            if (!darkFrame[index] && isDarkFramePixel(index)) {
-                darkFrame[index] = true
-                queue[tail++] = index
-            }
-        }
-        for (x in 0 until size) {
-            addDark(x)
-            addDark((size - 1) * size + x)
-        }
-        for (y in 0 until size) {
-            addDark(y * size)
-            addDark(y * size + size - 1)
-        }
-        while (head < tail) {
-            val index = queue[head++]
-            val x = index % size
-            val y = index / size
-            if (x == 0) touchesLeft = true
-            if (x == size - 1) touchesRight = true
-            if (y == 0) touchesTop = true
-            if (y == size - 1) touchesBottom = true
-            if (x > 0) addDark(index - 1)
-            if (x + 1 < size) addDark(index + 1)
-            if (y > 0) addDark(index - size)
-            if (y + 1 < size) addDark(index + size)
-        }
-        val darkFramePixels = tail
-        val hasDarkFrame = touchesTop && touchesBottom && touchesLeft && touchesRight &&
-            darkFramePixels >= size * size / 100 &&
-            darkFramePixels <= size * size * 40 / 100
         sourceBitmap.recycle()
 
         val shapeBitmap = createBitmap(size, size)
