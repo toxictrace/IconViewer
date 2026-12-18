@@ -833,34 +833,15 @@ class IconRenderer(context: Context) {
             val back = decoration?.backs?.takeIf { it.isNotEmpty() }
                 ?.let { selectIconBack(it, sourceColor) }
             back?.let { iconBack ->
-                // SYSTEM keeps the pack's original IconBack geometry and scale.
-                // Other selected shapes use proportional cover scaling.
-                val backScale = if (shapePath == null) {
-                    1f
-                } else {
-                    packArtworkCoverScale(iconBack, shapePath)
-                }
-                val backInset = iconSizePx * (1f - backScale) / 2f
-                val backBitmap = createBitmap(iconSizePx, iconSizePx)
+                // Draw IconBack at its native full-frame bounds, as in Supernova.
+                // The selected shape clips the drawable without rescaling its artwork.
                 val oldBounds = Rect(iconBack.bounds)
                 try {
                     iconBack.setBounds(0, 0, iconSizePx, iconSizePx)
-                    iconBack.draw(Canvas(backBitmap))
+                    iconBack.draw(canvas)
                 } finally {
                     iconBack.bounds = oldBounds
                 }
-                canvas.drawBitmap(
-                    backBitmap,
-                    null,
-                    RectF(
-                        backInset,
-                        backInset,
-                        iconSizePx - backInset,
-                        iconSizePx - backInset
-                    ),
-                    Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-                )
-                backBitmap.recycle()
             }
 
             // Apply the system mask only after drawing IconBack.
