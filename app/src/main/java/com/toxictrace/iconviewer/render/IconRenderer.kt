@@ -150,6 +150,9 @@ class IconRenderer(context: Context) {
             // Square icon packs must not bypass the selected SYSTEM mask.
             val systemShapePath =
                 glassPainter.systemMask(AdaptiveIconDrawable(Color.BLACK.toDrawable(), null), size)
+            // Clip the complete generated icon to the SYSTEM silhouette.
+            // The circular foreground geometry remains unchanged.
+            canvas.clipPath(systemShapePath)
             val backScale = packArtworkCoverScale(systemPackBack, systemShapePath)
             val backInset = size * (1f - backScale) / 2f
             canvas.save()
