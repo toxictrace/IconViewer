@@ -88,26 +88,34 @@ class IconRenderer(context: Context) {
         glass: IconGlass = this.glass,
         fillPackArtworkToShape: Boolean = false,
         preservePackIcon: Boolean = false
+    ): Drawable = renderInternal(
+        source, decoration, shape, customShape, glass,
+        fillPackArtworkToShape, preservePackIcon, null, false
+    )
+
+    // Both mapped and generated pack icons use this composition path.
+    private fun renderInternal(
+        source: Drawable,
+        decoration: IconPackDecoration?,
+        shape: IconShape,
+        customShape: CustomShapeSpec?,
+        glass: IconGlass,
+        fillPackArtworkToShape: Boolean,
+        preservePackIcon: Boolean,
+        fallbackPlateColor: Int?,
+        forceSystemShape: Boolean
     ): Drawable {
         val bitmap = Bitmap.createBitmap(iconSizePx, iconSizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-
-        // A user-chosen shape means every icon gets clipped to it, so legacy
-        // icons must fill the frame rather than sit inset inside the mask.
         val shapePath = shape.pathFor(iconSizePx.toFloat(), customShape)
-
-        // Only raw legacy icons need it: adaptive icons and pack plates are
-        // already uniform, and shaped rendering deliberately overfills.
         val isRawLegacy = shapePath == null &&
             decoration?.backs.isNullOrEmpty() && source !is AdaptiveIconDrawable && !preservePackIcon
         val shouldNormalize = reshapeLegacy != ReshapeLegacy.OFF && isRawLegacy
-        // The pane's outline, when there is one: the shadow keeps clear of it.
-        val glassMask = drawSource(canvas, source, decoration, shapePath, glass, fillPackArtworkToShape, preservePackIcon)
-
-        // Glass sizes and places a legacy icon itself.
+        val glassMask = drawSource(
+            canvas, source, decoration, shapePath, glass,
+            fillPackArtworkToShape, preservePackIcon, fallbackPlateColor, forceSystemShape
+        )
         var flat = if (shouldNormalize && glassMask == null) normalized(bitmap) else bitmap
-        // ON: bake a plate behind the (normalized) legacy icon so it reads
-        // like an adaptive icon.
         if (reshapeLegacy == ReshapeLegacy.ON && isRawLegacy && glassMask == null) flat = withPlate(flat)
         return if (shadow) withShadow(flat, glassMask) else BitmapDrawable(resources, flat)
     }
@@ -120,223 +128,59 @@ class IconRenderer(context: Context) {
         glass: IconGlass = IconGlass.OFF
     ): Drawable {
         val size = iconSizePx
-
-        // Missing SYSTEM pack entries reuse the existing System variant renderer.
-        // Render the app as a standalone circle, then place that finished icon over iconback.
-        val packBacks = decoration?.backs.orEmpty()
-        if (shape == IconShape.SYSTEM && packBacks.isNotEmpty()) {
-            val output = createBitmap(size, size)
-            val canvas = Canvas(output)
-
-            val sourceBitmap = createBitmap(size, size)
-            val oldSourceBounds = Rect(source.bounds)
-            try {
-                source.setBounds(0, 0, size, size)
-                drawDrawableWithoutAdaptiveMask(Canvas(sourceBitmap), source)
-            } finally {
-                source.bounds = oldSourceBounds
-            }
-            // Use the same first declared IconBack as drawSource().
-            val systemPackBack = packBacks.first().drawable
-            val backBitmap = createBitmap(size, size)
-            val oldBackBounds = Rect(systemPackBack.bounds)
-            try {
-                systemPackBack.setBounds(0, 0, size, size)
-                systemPackBack.draw(Canvas(backBitmap))
-            } finally {
-                systemPackBack.bounds = oldBackBounds
-            }
-            // Apply the platform icon silhouette to the complete pack background.
-            // Square icon packs must not bypass the selected SYSTEM mask.
-            val systemShapePath =
-                glassPainter.systemMask(AdaptiveIconDrawable(Color.BLACK.toDrawable(), null), size)
-            // Clip the complete generated icon to the SYSTEM silhouette.
-            // The circular foreground geometry remains unchanged.
-            canvas.clipPath(systemShapePath)
-            val backScale = packArtworkCoverScale(systemPackBack, systemShapePath)
-            val backInset = size * (1f - backScale) / 2f
-            canvas.save()
-            canvas.clipPath(systemShapePath)
-            canvas.drawBitmap(
-                backBitmap,
-                null,
-                RectF(backInset, backInset, size - backInset, size - backInset),
-                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-            )
-            canvas.restore()
-            backBitmap.recycle()
-
-            val packScale = decoration?.scale?.takeIf { it > 0f } ?: 1f
-            val systemForegroundPath =
-                glassPainter.systemMask(AdaptiveIconDrawable(Color.BLACK.toDrawable(), null), size)
-            val shapeCircleFraction = largestInscribedCircleFraction(systemForegroundPath, size)
-            val circleFraction = minOf(
-                PACK_CIRCLE_CONTENT,
-                packScale.coerceIn(0.05f, 1f),
-                shapeCircleFraction
-            )
-            val circleRadius = size * circleFraction / 2f
-            val foregroundPath = Path().apply {
-                addCircle(size / 2f, size / 2f, circleRadius, Path.Direction.CW)
-            }
-            val inset = (size - size * circleFraction) / 2f
-            canvas.save()
-            canvas.clipPath(foregroundPath)
-            canvas.drawBitmap(
-                sourceBitmap,
-                null,
-                RectF(inset, inset, size - inset, size - inset),
-                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-            )
-            canvas.restore()
-            sourceBitmap.recycle()
-
-            decoration?.upon?.let { upon ->
-                val oldUponBounds = Rect(upon.bounds)
-                canvas.save()
-                canvas.clipPath(systemShapePath)
-                try {
-                    upon.setBounds(0, 0, size, size)
-                    upon.draw(canvas)
-                } finally {
-                    upon.bounds = oldUponBounds
-                    canvas.restore()
-                }
-            }
-
-            return if (shadow) withShadow(output, systemShapePath) else output.toDrawable(resources)
-        }
-
-        // Render the app artwork without Android's adaptive mask.
-        // The circular crop below is the only mask applied to this artwork.
         val sourceBitmap = createBitmap(size, size)
-        val sourceCanvas = Canvas(sourceBitmap)
         val oldSourceBounds = Rect(source.bounds)
         try {
             source.setBounds(0, 0, size, size)
-            drawDrawableWithoutAdaptiveMask(sourceCanvas, source)
+            drawDrawableWithoutAdaptiveMask(Canvas(sourceBitmap), source)
         } finally {
             source.bounds = oldSourceBounds
         }
 
         val plateColor = legacyPlateColor(sourceBitmap)
-        val selectedPackBack = selectIconBack(decoration?.backs.orEmpty(), plateColor)
-        // SYSTEM follows the active pack's iconmask when one is supplied.
-        // Its inverse alpha is applied to the complete generated composition below.
-        val packMask = decoration?.mask?.takeIf { shape == IconShape.SYSTEM }
-        val usesPackMask = packMask != null
-        val systemForegroundPath =
-            glassPainter.systemMask(AdaptiveIconDrawable(Color.BLACK.toDrawable(), null), size)
-        val platePath = shape.pathFor(size.toFloat(), customShape)
-            ?: if (usesPackMask) {
-                Path().apply {
-                    addRect(RectF(0f, 0f, size.toFloat(), size.toFloat()), Path.Direction.CW)
-                }
-            } else {
-                systemForegroundPath
-            }
-        val output = createBitmap(size, size)
-        val canvas = Canvas(output)
-        // Match drawSource(): clip the complete generated composition once.
-        // SYSTEM with a pack mask keeps the pack mask as its outer silhouette.
-        val shapeSave = canvas.save()
-        if (!usesPackMask) canvas.clipPath(platePath)
-
-        // With a pack mask, SYSTEM must use the pack's own background composition.
-        // Other shapes keep the generated icon's existing dominant-color plate.
-        val hasPackBack = selectedPackBack != null
-        if (!usesPackMask && !hasPackBack) {
-            canvas.drawPath(
-                platePath,
-                Paint(Paint.ANTI_ALIAS_FLAG).apply { color = plateColor }
-            )
-        }
-
-        selectedPackBack?.let { back ->
-            val backBitmap = createBitmap(size, size)
-            val oldBounds = Rect(back.bounds)
-            try {
-                back.setBounds(0, 0, size, size)
-                back.draw(Canvas(backBitmap))
-            } finally {
-                back.bounds = oldBounds
-            }
-
-            val backScale = packArtworkCoverScale(back, platePath)
-            val backInset = size * (1f - backScale) / 2f
-            canvas.save()
-            canvas.clipPath(platePath)
-            canvas.drawBitmap(
-                backBitmap,
-                null,
-                RectF(backInset, backInset, size - backInset, size - backInset),
-                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-            )
-            canvas.restore()
-            backBitmap.recycle()
-        }
-
+        val outerShape = shape.pathFor(size.toFloat(), customShape)
+            ?: glassPainter.systemMask(AdaptiveIconDrawable(Color.BLACK.toDrawable(), null), size)
         val packScale = decoration?.scale?.takeIf { it > 0f } ?: 1f
-        // Keep generated artwork's original circular safe-zone, independently of the pack plate.
-        val foregroundBounds = if (usesPackMask) systemForegroundPath else platePath
-        val shapeCircleFraction = largestInscribedCircleFraction(foregroundBounds, size)
         val circleFraction = minOf(
             PACK_CIRCLE_CONTENT,
             packScale.coerceIn(0.05f, 1f),
-            shapeCircleFraction
+            largestInscribedCircleFraction(outerShape, size)
         )
-        val circleRadius = size * circleFraction / 2f
-        val circlePath = Path().apply {
-            addCircle(size / 2f, size / 2f, circleRadius, Path.Direction.CW)
-        }
-        val artworkCanvas = canvas
         val inset = (size - size * circleFraction) / 2f
-        artworkCanvas.save()
-        artworkCanvas.clipPath(circlePath)
-        artworkCanvas.drawBitmap(
-            sourceBitmap,
-            null,
+        val circlePath = Path().apply {
+            addCircle(size / 2f, size / 2f, size * circleFraction / 2f, Path.Direction.CW)
+        }
+
+        val foregroundBitmap = createBitmap(size, size)
+        val foregroundCanvas = Canvas(foregroundBitmap)
+        val foregroundSave = foregroundCanvas.save()
+        foregroundCanvas.clipPath(circlePath)
+        foregroundCanvas.drawBitmap(
+            sourceBitmap, null,
             RectF(inset, inset, size - inset, size - inset),
             Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         )
-        artworkCanvas.restore()
+        foregroundCanvas.restoreToCount(foregroundSave)
 
-        if (glass != IconGlass.OFF) {
-            artworkCanvas.save()
-            artworkCanvas.clipPath(circlePath)
-            glassPainter.drawPane(artworkCanvas, glass, plateColor, size, size)
-            artworkCanvas.restore()
-            glassPainter.drawEdge(artworkCanvas, circlePath, glass, size, size)
+        // SYSTEM pack icons with IconBack keep the pack artwork unchanged.
+        // Other generated variants retain their circular glass pane.
+        if (glass != IconGlass.OFF &&
+            !(shape == IconShape.SYSTEM && decoration?.backs.orEmpty().isNotEmpty())
+        ) {
+            val glassSave = foregroundCanvas.save()
+            foregroundCanvas.clipPath(circlePath)
+            glassPainter.drawPane(foregroundCanvas, glass, plateColor, size, size)
+            foregroundCanvas.restoreToCount(glassSave)
+            glassPainter.drawEdge(foregroundCanvas, circlePath, glass, size, size)
         }
-
-        // Match the normal icon-pack renderer: mask the complete composition.
-        // The overlay remains above the mask, as it does for mapped pack icons.
-        packMask?.let { mask ->
-            val maskBitmap = drawableToBitmap(mask)
-            val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
-            }
-            artworkCanvas.drawBitmap(maskBitmap, null, Rect(0, 0, size, size), maskPaint)
-        }
-
-        decoration?.upon?.let { upon ->
-            val oldBounds = Rect(upon.bounds)
-            artworkCanvas.save()
-            artworkCanvas.clipPath(platePath)
-            try {
-                upon.setBounds(0, 0, size, size)
-                upon.draw(artworkCanvas)
-            } finally {
-                upon.bounds = oldBounds
-                artworkCanvas.restore()
-            }
-        }
-
         sourceBitmap.recycle()
-        canvas.restoreToCount(shapeSave)
-        return if (shadow) withShadow(output, if (usesPackMask) null else platePath) else output.toDrawable(resources)
-    }
 
+        return renderInternal(
+            BitmapDrawable(resources, foregroundBitmap),
+            decoration, shape, customShape, IconGlass.OFF,
+            false, true, plateColor, true
+        )
+    }
 
     // A picture an app made for its shortcut (a contact's photo) that fills
     // its frame: drawn whole across the icon's shape - the chosen one, or
@@ -959,24 +803,41 @@ class IconRenderer(context: Context) {
         shapePath: Path?,
         glass: IconGlass,
         fillPackArtworkToShape: Boolean,
-        preservePackIcon: Boolean
+        preservePackIcon: Boolean,
+        fallbackPlateColor: Int?,
+        forceSystemShape: Boolean
     ): Path? {
         // Apply the selected form to the complete icon-pack composition.
         // Clipping only app artwork leaves a round iconback visible.
         val save = canvas.save()
         try {
-            // Apply one outer silhouette to the complete composition.
-            // SYSTEM has no explicit shapePath, so use the platform mask here.
-            val outerShape = shapePath ?: glassPainter.systemMask(
-                AdaptiveIconDrawable(Color.BLACK.toDrawable(), null),
-                iconSizePx
-            )
-            canvas.clipPath(outerShape)
+            // SYSTEM masks adaptive icons and pack compositions.
+            // Plain legacy icons remain unmasked unless a shape was selected.
+            val outerShape = shapePath ?: if (
+                forceSystemShape || containsAdaptiveIcon(source) || decoration != null
+            ) {
+                glassPainter.systemMask(
+                    AdaptiveIconDrawable(Color.BLACK.toDrawable(), null),
+                    iconSizePx
+                )
+            } else {
+                null
+            }
+            outerShape?.let(canvas::clipPath)
 
-            // Match Supernova's iconback ordering: use the first declared back.
-            val back = decoration?.backs?.firstOrNull()?.drawable
+            val sourceColor = fallbackPlateColor ?: if (decoration?.backs.orEmpty().isNotEmpty()) {
+                drawableDominantColor(source)
+            } else {
+                PLATE_COLOR
+            }
+            val back = decoration?.backs?.takeIf { it.isNotEmpty() }
+                ?.let { selectIconBack(it, sourceColor) }
             back?.let { iconBack ->
-                val backShape = outerShape
+                val backShape = outerShape ?: shapePath
+                    ?: glassPainter.systemMask(
+                        AdaptiveIconDrawable(Color.BLACK.toDrawable(), null),
+                        iconSizePx
+                    )
                 val backScale = packArtworkCoverScale(iconBack, backShape)
                 val backInset = iconSizePx * (1f - backScale) / 2f
                 val backBitmap = createBitmap(iconSizePx, iconSizePx)
@@ -999,6 +860,16 @@ class IconRenderer(context: Context) {
                     Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
                 )
                 backBitmap.recycle()
+            }
+
+            if (back == null && fallbackPlateColor != null) {
+                val plateShape = outerShape ?: shapePath
+                if (plateShape != null) {
+                    canvas.drawPath(
+                        plateShape,
+                        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fallbackPlateColor }
+                    )
+                }
             }
 
             val scale = decoration?.scale?.takeIf { it > 0f } ?: 1f
@@ -1059,8 +930,13 @@ class IconRenderer(context: Context) {
             }
 
             decoration?.upon?.let { upon ->
-                upon.setBounds(0, 0, iconSizePx, iconSizePx)
-                upon.draw(canvas)
+                val oldBounds = Rect(upon.bounds)
+                try {
+                    upon.setBounds(0, 0, iconSizePx, iconSizePx)
+                    upon.draw(canvas)
+                } finally {
+                    upon.bounds = oldBounds
+                }
             }
             return glassMask
         } finally {
@@ -1123,6 +999,19 @@ class IconRenderer(context: Context) {
             ?: dominantColor(includeNearWhite = true)
             ?: PLATE_COLOR
     }
+    private fun drawableDominantColor(source: Drawable): Int {
+        val bitmap = createBitmap(iconSizePx, iconSizePx)
+        val oldBounds = Rect(source.bounds)
+        try {
+            source.setBounds(0, 0, iconSizePx, iconSizePx)
+            drawDrawableWithoutAdaptiveMask(Canvas(bitmap), source)
+            return legacyPlateColor(bitmap)
+        } finally {
+            source.bounds = oldBounds
+            bitmap.recycle()
+        }
+    }
+
     // Choose the pack plate whose own colour is closest to the app artwork.
     // The plate itself is drawn unchanged, preserving its palette and relief.
     private fun selectIconBack(backs: List<IconPackBack>, targetColor: Int): Drawable? =
