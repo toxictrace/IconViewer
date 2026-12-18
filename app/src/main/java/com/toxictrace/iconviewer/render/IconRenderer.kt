@@ -1119,6 +1119,68 @@ class IconRenderer(context: Context) {
             if (y + 1 < size) addTransparent(index + size)
         }
 
+        // Some packs bake a solid outline into otherwise opaque IconBack images.
+        // Detect a uniform perimeter by its colour consistency, not by darkness.
+        fun averageColor(indices: List<Int>): Int {
+            var red = 0L
+            var green = 0L
+            var blue = 0L
+            var count = 0L
+            for (index in indices) {
+                val color = pixels[index]
+                if (Color.alpha(color) <= 8) continue
+                red += Color.red(color)
+                green += Color.green(color)
+                blue += Color.blue(color)
+                count++
+            }
+            if (count == 0L) return Color.TRANSPARENT
+            return Color.rgb(
+                (red / count).toInt(),
+                (green / count).toInt(),
+                (blue / count).toInt()
+            )
+        }
+        fun colorDistanceSquared(first: Int, second: Int): Int {
+            val red = Color.red(first) - Color.red(second)
+            val green = Color.green(first) - Color.green(second)
+            val blue = Color.blue(first) - Color.blue(second)
+            return red * red + green * green + blue * blue
+        }
+        var detectedFrame = 0
+        for (thickness in 1..(size / 10).coerceAtLeast(1)) {
+            val border = ArrayList<Int>()
+            val inner = ArrayList<Int>()
+            for (y in 0 until size) {
+                for (x in 0 until size) {
+                    val edgeDistance = minOf(x, y, size - 1 - x, size - 1 - y)
+                    val index = y * size + x
+                    if (edgeDistance < thickness) border += index
+                    else if (edgeDistance == thickness) inner += index
+                }
+            }
+            val borderColor = averageColor(border)
+            val innerColor = averageColor(inner)
+            if (borderColor == Color.TRANSPARENT || innerColor == Color.TRANSPARENT) continue
+            val borderVariance = border.asSequence()
+                .filter { Color.alpha(pixels[it]) > 8 }
+                .map { colorDistanceSquared(pixels[it], borderColor) }
+                .average()
+            val contrast = colorDistanceSquared(borderColor, innerColor)
+            if (borderVariance <= 900.0 && contrast >= 1600) {
+                detectedFrame = thickness
+            }
+        }
+        if (detectedFrame > 0) {
+            for (y in 0 until size) {
+                for (x in 0 until size) {
+                    if (minOf(x, y, size - 1 - x, size - 1 - y) < detectedFrame) {
+                        outside[y * size + x] = true
+                    }
+                }
+            }
+        }
+
         sourceBitmap.recycle()
 
         val shapeBitmap = createBitmap(size, size)
