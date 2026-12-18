@@ -1131,7 +1131,7 @@ class IconRenderer(context: Context) {
                     val sx = ((x + 0.5f - center) / scale + center).toInt()
                     val sy = ((y + 0.5f - center) / scale + center).toInt()
                     val sourceIndex = if (sx in 0 until size && sy in 0 until size) sy * size + sx else -1
-                    if (sourceIndex < 0 || outside[sourceIndex] || (hasDarkFrame && darkFrame[sourceIndex])) return false
+                    if (sourceIndex < 0 || outside[sourceIndex]) return false
                 }
             }
             return true
