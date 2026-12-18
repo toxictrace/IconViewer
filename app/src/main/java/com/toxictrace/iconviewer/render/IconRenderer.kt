@@ -136,8 +136,8 @@ class IconRenderer(context: Context) {
             } finally {
                 source.bounds = oldSourceBounds
             }
-            val plateColor = legacyPlateColor(sourceBitmap)
-            val systemPackBack = selectIconBack(packBacks, plateColor) ?: packBacks.first().drawable
+            // Use the same first declared IconBack as drawSource().
+            val systemPackBack = packBacks.first().drawable
             val backBitmap = createBitmap(size, size)
             val oldBackBounds = Rect(systemPackBack.bounds)
             try {
@@ -965,16 +965,18 @@ class IconRenderer(context: Context) {
         // Clipping only app artwork leaves a round iconback visible.
         val save = canvas.save()
         try {
-            if (shapePath != null) canvas.clipPath(shapePath)
+            // Apply one outer silhouette to the complete composition.
+            // SYSTEM has no explicit shapePath, so use the platform mask here.
+            val outerShape = shapePath ?: glassPainter.systemMask(
+                AdaptiveIconDrawable(Color.BLACK.toDrawable(), null),
+                iconSizePx
+            )
+            canvas.clipPath(outerShape)
 
             // Match Supernova's iconback ordering: use the first declared back.
             val back = decoration?.backs?.firstOrNull()?.drawable
             back?.let { iconBack ->
-                val backShape = shapePath
-                    ?: glassPainter.systemMask(
-                        AdaptiveIconDrawable(Color.BLACK.toDrawable(), null),
-                        iconSizePx
-                    )
+                val backShape = outerShape
                 val backScale = packArtworkCoverScale(iconBack, backShape)
                 val backInset = iconSizePx * (1f - backScale) / 2f
                 val backBitmap = createBitmap(iconSizePx, iconSizePx)
