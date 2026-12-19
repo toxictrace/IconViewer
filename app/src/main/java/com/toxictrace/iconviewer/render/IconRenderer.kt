@@ -48,10 +48,6 @@ enum class ReshapeLegacy {
 // is also where user-selectable icon shapes plug in.
 class IconRenderer(context: Context) {
 
-    private companion object {
-        const val ICON_BACK_OVERSCALE = 1.05f
-    }
-
     private val resources = context.resources
     // How much larger than the base icon the biggest icon on screen is
     // drawn (the icon size settings go to 200%), so a big icon is rendered
@@ -160,7 +156,14 @@ class IconRenderer(context: Context) {
                 systemPackBack.bounds = oldBackBounds
             }
             val tintedBack = tintIconBack(backBitmap, legacyPlateColor(sourceBitmap))
-            canvas.drawBitmap(tintedBack, 0f, 0f, null)
+            val backSize = size * ICON_BACK_OVERSCALE
+            val backOffset = (size - backSize) / 2f
+            canvas.drawBitmap(
+                tintedBack,
+                null,
+                RectF(backOffset, backOffset, backOffset + backSize, backOffset + backSize),
+                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            )
             backBitmap.recycle()
             tintedBack.recycle()
 
@@ -257,7 +260,7 @@ class IconRenderer(context: Context) {
             }
 
             // Custom shapes receive the same 5% backing overscan as mapped pack icons.
-            val coverScale = if (usesPackMask) 1f else iconBackCoverScale(backBitmap, platePath, size) * ICON_BACK_OVERSCALE
+            val coverScale = (if (usesPackMask) 1f else iconBackCoverScale(backBitmap, platePath, size)) * ICON_BACK_OVERSCALE
             val drawnSize = size * coverScale
             val offset = (size - drawnSize) / 2f
             canvas.save()
@@ -971,35 +974,27 @@ class IconRenderer(context: Context) {
             // Match Supernova's iconback ordering: use the first declared back.
             val back = decoration?.backs?.firstOrNull()?.drawable
             back?.let { iconBack ->
-                if (shapePath == null) {
-                    val oldBounds = Rect(iconBack.bounds)
-                    try {
-                        iconBack.setBounds(0, 0, iconSizePx, iconSizePx)
-                        iconBack.draw(canvas)
-                    } finally {
-                        iconBack.bounds = oldBounds
-                    }
-                } else {
-                    val backBitmap = createBitmap(iconSizePx, iconSizePx)
-                    val oldBounds = Rect(iconBack.bounds)
-                    try {
-                        iconBack.setBounds(0, 0, iconSizePx, iconSizePx)
-                        iconBack.draw(Canvas(backBitmap))
-                    } finally {
-                        iconBack.bounds = oldBounds
-                    }
-                    // Fill the selected shape first, then bleed the pack backing by 5%.
-                    val coverScale = iconBackCoverScale(backBitmap, shapePath, iconSizePx) * ICON_BACK_OVERSCALE
-                    val drawnSize = iconSizePx * coverScale
-                    val offset = (iconSizePx - drawnSize) / 2f
-                    canvas.drawBitmap(
-                        backBitmap,
-                        null,
-                        RectF(offset, offset, offset + drawnSize, offset + drawnSize),
-                        Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-                    )
-                    backBitmap.recycle()
+                val backBitmap = createBitmap(iconSizePx, iconSizePx)
+                val oldBounds = Rect(iconBack.bounds)
+                try {
+                    iconBack.setBounds(0, 0, iconSizePx, iconSizePx)
+                    iconBack.draw(Canvas(backBitmap))
+                } finally {
+                    iconBack.bounds = oldBounds
                 }
+                // Fill the selected shape first, then bleed the backing by 5%.
+                val coverScale = (if (shapePath == null) 1f else {
+                    iconBackCoverScale(backBitmap, shapePath, iconSizePx)
+                }) * ICON_BACK_OVERSCALE
+                val drawnSize = iconSizePx * coverScale
+                val offset = (iconSizePx - drawnSize) / 2f
+                canvas.drawBitmap(
+                    backBitmap,
+                    null,
+                    RectF(offset, offset, offset + drawnSize, offset + drawnSize),
+                    Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                )
+                backBitmap.recycle()
             }
 
             val scale = decoration?.scale?.takeIf { it > 0f } ?: 1f
@@ -1573,6 +1568,8 @@ class IconRenderer(context: Context) {
         }
 
     companion object {
+        private const val ICON_BACK_OVERSCALE = 1.05f
+
         // The pixels behind a rendered icon, for code that reads them (cache
         // accounting, the dominant color); null for anything else.
         fun bitmapOf(icon: Drawable): Bitmap? =
