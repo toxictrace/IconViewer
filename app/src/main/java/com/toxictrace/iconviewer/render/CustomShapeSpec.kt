@@ -28,7 +28,11 @@ data class CustomShapeSpec(
     fun radiusAt(index: Int): Int =
         (radii.getOrNull(index) ?: DEFAULT_RADIUS).coerceIn(0, 100)
 
-    fun encode(): String = json.encodeToString(serializer(), sanitized())
+    fun encode(): String {
+        val safe = sanitized()
+        return JSONObject().put("radii", JSONArray(safe.radii))
+            .put("cuts", JSONArray(safe.cuts)).toString()
+    }
 
     // Missing corners are filled with defaults and every value is clamped, so
     // downstream consumers can index 0..3 blindly.
@@ -41,18 +45,15 @@ data class CustomShapeSpec(
         const val CORNERS = 4
         const val DEFAULT_RADIUS = 25
 
-        private val json = Json {
-            ignoreUnknownKeys = true
-            isLenient = true
-        }
-
-        // Tolerant decode: blank or junk input yields the sensible default
-        // (25% rounded corners) rather than an error.
-        fun decode(raw: String): CustomShapeSpec {
-            if (raw.isBlank()) return CustomShapeSpec()
-            return runLogged("read custom icon shape") { json.decodeFromString(serializer(), raw) }
-                .getOrElse { return CustomShapeSpec() }
-                .sanitized()
-        }
+        // Tolerant decode: malformed input returns the default shape.
+        fun decode(raw: String): CustomShapeSpec = runCatching {
+            val json = JSONObject(raw)
+            val radii = json.optJSONArray("radii")
+            val cuts = json.optJSONArray("cuts")
+            CustomShapeSpec(
+                radii = List(CORNERS) { radii?.optInt(it, DEFAULT_RADIUS) ?: DEFAULT_RADIUS },
+                cuts = List(CORNERS) { cuts?.optString(it, CornerCut.ROUND.name) ?: CornerCut.ROUND.name }
+            ).sanitized()
+        }.getOrDefault(CustomShapeSpec())
     }
 }
