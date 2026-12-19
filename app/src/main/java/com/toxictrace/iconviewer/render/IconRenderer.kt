@@ -138,6 +138,10 @@ class IconRenderer(context: Context) {
         if (shape == IconShape.SYSTEM && systemPackBack != null) {
             val output = createBitmap(size, size)
             val canvas = Canvas(output)
+            val systemForegroundPath =
+                glassPainter.systemMask(AdaptiveIconDrawable(Color.BLACK.toDrawable(), null), size)
+            val compositionSave = canvas.save()
+            if (decoration.mask == null) canvas.clipPath(systemForegroundPath)
 
             val sourceBitmap = createBitmap(size, size)
             val oldSourceBounds = Rect(source.bounds)
@@ -168,8 +172,6 @@ class IconRenderer(context: Context) {
             tintedBack.recycle()
 
             val packScale = decoration.scale.takeIf { it > 0f } ?: 1f
-            val systemForegroundPath =
-                glassPainter.systemMask(AdaptiveIconDrawable(Color.BLACK.toDrawable(), null), size)
             val circleFraction = minOf(
                 PACK_CIRCLE_CONTENT,
                 packScale.coerceIn(0.05f, 1f)
@@ -179,8 +181,7 @@ class IconRenderer(context: Context) {
                 addCircle(size / 2f, size / 2f, circleRadius, Path.Direction.CW)
             }
             val inset = (size - size * circleFraction) / 2f
-            val compositionSave = canvas.save()
-            if (decoration.mask == null) canvas.clipPath(systemForegroundPath)
+            canvas.save()
             canvas.clipPath(foregroundPath)
             canvas.drawBitmap(
                 sourceBitmap,
@@ -209,6 +210,24 @@ class IconRenderer(context: Context) {
                 }
             }
 
+            decoration.mask?.let { mask ->
+                val oldMaskBounds = Rect(mask.bounds)
+                try {
+                    mask.setBounds(0, 0, size, size)
+                    val maskBitmap = drawableToBitmap(mask)
+                    canvas.drawBitmap(
+                        maskBitmap,
+                        null,
+                        Rect(0, 0, size, size),
+                        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+                        }
+                    )
+                } finally {
+                    mask.bounds = oldMaskBounds
+                }
+            }
+
             decoration.upon?.let { upon ->
                 val oldUponBounds = Rect(upon.bounds)
                 try {
@@ -218,6 +237,7 @@ class IconRenderer(context: Context) {
                     upon.bounds = oldUponBounds
                 }
             }
+            canvas.restoreToCount(compositionSave)
 
             return if (shadow) withShadow(output) else output.toDrawable(resources)
         }
