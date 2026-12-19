@@ -965,11 +965,19 @@ class IconRenderer(context: Context) {
         fillPackArtworkToShape: Boolean,
         preservePackIcon: Boolean
     ): Path? {
-        // Apply the selected form to the complete icon-pack composition.
-        // Clipping only app artwork leaves a round iconback visible.
+        // Clip every mapped-pack layer to the selected shape.
+        // SYSTEM uses the platform adaptive-icon silhouette.
+        val compositionPath = if (preservePackIcon) {
+            shapePath ?: glassPainter.systemMask(
+                AdaptiveIconDrawable(Color.BLACK.toDrawable(), null),
+                iconSizePx
+            )
+        } else {
+            shapePath
+        }
         val save = canvas.save()
         try {
-            if (shapePath != null) canvas.clipPath(shapePath)
+            compositionPath?.let(canvas::clipPath)
 
             // Match Supernova's iconback ordering: use the first declared back.
             val back = decoration?.backs?.firstOrNull()?.drawable
@@ -983,7 +991,7 @@ class IconRenderer(context: Context) {
                     iconBack.bounds = oldBounds
                 }
                 // Fit iconback to the selected silhouette before adding the 5% overscan.
-                val backingShape = shapePath ?: glassPainter.systemMask(
+                val backingShape = compositionPath ?: glassPainter.systemMask(
                     AdaptiveIconDrawable(Color.BLACK.toDrawable(), null),
                     iconSizePx
                 )
@@ -1028,22 +1036,30 @@ class IconRenderer(context: Context) {
                 drawBase(canvas, source, scale, hasBack = back != null, preservePackIcon = preservePackIcon)
             }
 
-            decoration?.mask?.let { mask ->
-                val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+            // Mapped icons use the selected shape directly; iconmask is not applied.
+            if (!preservePackIcon) {
+                decoration?.mask?.let { mask ->
+                    val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+                    }
+                    val maskBitmap = drawableToBitmap(mask)
+                    canvas.drawBitmap(
+                        maskBitmap,
+                        null,
+                        android.graphics.Rect(0, 0, iconSizePx, iconSizePx),
+                        maskPaint
+                    )
                 }
-                val maskBitmap = drawableToBitmap(mask)
-                canvas.drawBitmap(
-                    maskBitmap,
-                    null,
-                    android.graphics.Rect(0, 0, iconSizePx, iconSizePx),
-                    maskPaint
-                )
             }
 
             decoration?.upon?.let { upon ->
-                upon.setBounds(0, 0, iconSizePx, iconSizePx)
-                upon.draw(canvas)
+                val oldUponBounds = Rect(upon.bounds)
+                try {
+                    upon.setBounds(0, 0, iconSizePx, iconSizePx)
+                    upon.draw(canvas)
+                } finally {
+                    upon.bounds = oldUponBounds
+                }
             }
             return glassMask
         } finally {
