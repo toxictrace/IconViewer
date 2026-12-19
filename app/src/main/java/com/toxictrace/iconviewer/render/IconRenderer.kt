@@ -982,10 +982,13 @@ class IconRenderer(context: Context) {
                 } finally {
                     iconBack.bounds = oldBounds
                 }
-                // Fill the selected shape first, then bleed the backing by 5%.
-                val coverScale = (if (shapePath == null) 1f else {
-                    iconBackCoverScale(backBitmap, shapePath, iconSizePx)
-                }) * ICON_BACK_OVERSCALE
+                // Fit iconback to the selected silhouette before adding the 5% overscan.
+                val backingShape = shapePath ?: glassPainter.systemMask(
+                    AdaptiveIconDrawable(Color.BLACK.toDrawable(), null),
+                    iconSizePx
+                )
+                val coverScale = iconBackCoverScale(backBitmap, backingShape, iconSizePx) *
+                    ICON_BACK_OVERSCALE
                 val drawnSize = iconSizePx * coverScale
                 val offset = (iconSizePx - drawnSize) / 2f
                 canvas.drawBitmap(
@@ -1014,9 +1017,9 @@ class IconRenderer(context: Context) {
 
             if (glassMask == null && shapePath != null) {
                 if (preservePackIcon) {
-                    // Finished pack artwork keeps its source scale.
-                    // The selected shape clips only the outer silhouette.
-                    drawBase(canvas, source, scale, hasBack = back != null, preservePackIcon = true)
+                    // A mapped appfilter icon is the foreground layer, not a finished composition.
+                    // Center it at 80% of the icon frame while preserving its aspect ratio.
+                    drawMappedPackForeground(canvas, source)
                 } else {
                     val artworkFillScale = if (fillPackArtworkToShape && back == null) {
                         packArtworkCoverScale(source, shapePath)
@@ -1395,6 +1398,25 @@ class IconRenderer(context: Context) {
         return output
     }
 
+    private fun drawMappedPackForeground(canvas: Canvas, source: Drawable) {
+        val size = iconSizePx
+        val maxSide = size * PACK_MAPPED_FOREGROUND_FRACTION
+        val sourceWidth = source.intrinsicWidth.takeIf { it > 0 } ?: size
+        val sourceHeight = source.intrinsicHeight.takeIf { it > 0 } ?: size
+        val scale = minOf(maxSide / sourceWidth, maxSide / sourceHeight)
+        val width = (sourceWidth * scale).roundToInt().coerceAtLeast(1)
+        val height = (sourceHeight * scale).roundToInt().coerceAtLeast(1)
+        val left = (size - width) / 2
+        val top = (size - height) / 2
+        val oldBounds = Rect(source.bounds)
+        try {
+            source.setBounds(left, top, left + width, top + height)
+            drawDrawableWithoutAdaptiveMask(canvas, source)
+        } finally {
+            source.bounds = oldBounds
+        }
+    }
+
     private fun drawBase(
         canvas: Canvas,
         source: Drawable,
@@ -1569,6 +1591,7 @@ class IconRenderer(context: Context) {
 
     companion object {
         private const val ICON_BACK_OVERSCALE = 1.05f
+        private const val PACK_MAPPED_FOREGROUND_FRACTION = 0.80f
 
         // The pixels behind a rendered icon, for code that reads them (cache
         // accounting, the dominant color); null for anything else.
