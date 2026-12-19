@@ -48,6 +48,10 @@ enum class ReshapeLegacy {
 // is also where user-selectable icon shapes plug in.
 class IconRenderer(context: Context) {
 
+    private companion object {
+        const val ICON_BACK_OVERSCALE = 1.05f
+    }
+
     private val resources = context.resources
     // How much larger than the base icon the biggest icon on screen is
     // drawn (the icon size settings go to 200%), so a big icon is rendered
@@ -252,7 +256,8 @@ class IconRenderer(context: Context) {
                 back.bounds = oldBounds
             }
 
-            val coverScale = if (usesPackMask) 1f else iconBackCoverScale(backBitmap, platePath, size)
+            // Custom shapes receive the same 5% backing overscan as mapped pack icons.
+            val coverScale = if (usesPackMask) 1f else iconBackCoverScale(backBitmap, platePath, size) * ICON_BACK_OVERSCALE
             val drawnSize = size * coverScale
             val offset = (size - drawnSize) / 2f
             canvas.save()
@@ -983,7 +988,8 @@ class IconRenderer(context: Context) {
                     } finally {
                         iconBack.bounds = oldBounds
                     }
-                    val coverScale = iconBackCoverScale(backBitmap, shapePath, iconSizePx)
+                    // Fill the selected shape first, then bleed the pack backing by 5%.
+                    val coverScale = iconBackCoverScale(backBitmap, shapePath, iconSizePx) * ICON_BACK_OVERSCALE
                     val drawnSize = iconSizePx * coverScale
                     val offset = (iconSizePx - drawnSize) / 2f
                     canvas.drawBitmap(
