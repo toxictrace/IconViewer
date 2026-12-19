@@ -26,8 +26,7 @@ enum class IconShape {
     CUSTOM;
 
     companion object {
-        fun fromName(name: String): IconShape =
-            entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: SYSTEM
+        fun fromName(name: String): IconShape = entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: SYSTEM
 
         // Cubic handle length approximating a quarter circle.
         private const val CIRCLE_HANDLE = 0.5523f

@@ -14,6 +14,7 @@ import android.graphics.drawable.Drawable
 import kotlin.math.roundToInt
 import android.util.DisplayMetrics
 import android.util.TypedValue
+import com.toxictrace.iconviewer.render.runLogged
 import org.xmlpull.v1.XmlPullParser
 
 data class IconPack(
