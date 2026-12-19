@@ -30,7 +30,15 @@ import kotlin.math.roundToInt
 // (reshapeLegacy pref). AUTO rescales their visible content to a uniform
 // fraction of the canvas (the old iconNormalize=true behavior); ON also bakes
 // a neutral plate behind them so they read like adaptive icons.
-enum class ReshapeLegacy { OFF, AUTO, ON }
+enum class ReshapeLegacy {
+    OFF, AUTO, ON;
+
+    companion object {
+        fun fromName(name: String?, normalizeLegacy: Boolean = false): ReshapeLegacy =
+            entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
+                ?: if (normalizeLegacy) AUTO else OFF
+    }
+}
 
 // Flattens any launcher icon (adaptive, legacy, or icon-pack themed) into a
 // fixed-size bitmap. Icon-pack back/mask/upon layers are composited here, which
