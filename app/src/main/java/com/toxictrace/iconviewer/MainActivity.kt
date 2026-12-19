@@ -121,7 +121,7 @@ private fun IconViewer() {
                             val themed = repository?.themedIcon(app.packageName, app.className)
                             val output = when {
                                 repository == null -> renderer.renderOwnIcon(source, shape, custom, glass)
-                                themed != null -> renderer.render(themed, repository.decoration(app.packageName + "/" + app.className)?.copy(mask = null, upon = null, scale = 1f), shape, custom, glass, fillPackArtworkToShape = true, preservePackIcon = true)
+                                themed != null -> renderer.render(themed, repository.decoration(app.packageName + "/" + app.className)?.copy(mask = null, upon = null), shape, custom, glass, fillPackArtworkToShape = true, preservePackIcon = true)
                                 else -> renderer.renderPackIcon(source, repository.decoration(app.packageName + "/" + app.className), shape, custom, glass)
                             }
                             IconRenderer.bitmapOf(output) ?: drawableBitmap(output)
@@ -509,7 +509,7 @@ private fun inspect(
                 // A themed icon keeps its artwork. Add only iconback before applying the selected shape.
                 packIcon != null -> engine.render(
                     packIcon,
-                    decoration = packDecoration?.copy(mask = null, upon = null, scale = 1f),
+                    decoration = packDecoration?.copy(mask = null, upon = null),
                     shape = form,
                     customShape = custom,
                     glass = selectedGlass,
