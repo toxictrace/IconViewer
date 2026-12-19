@@ -1015,17 +1015,15 @@ class IconRenderer(context: Context) {
                 null
             }
 
-            if (glassMask == null && shapePath != null) {
-                if (preservePackIcon) {
-                    // A mapped appfilter icon is the foreground layer, not a finished composition.
-                    // Center it at 80% of the icon frame while preserving its aspect ratio.
-                    drawMappedPackForeground(canvas, source)
-                } else {
-                    val artworkFillScale = if (fillPackArtworkToShape && back == null) {
-                        packArtworkCoverScale(source, shapePath)
-                    } else null
-                    drawShapedBase(canvas, source, scale, hasBack = back != null, fillScale = artworkFillScale)
-                }
+            if (glassMask == null && preservePackIcon) {
+                // A mapped app uses the installed application's actual icon as its foreground.
+                // Keep the foreground centered at 80% of the icon frame.
+                drawMappedPackForeground(canvas, source)
+            } else if (glassMask == null && shapePath != null) {
+                val artworkFillScale = if (fillPackArtworkToShape && back == null) {
+                    packArtworkCoverScale(source, shapePath)
+                } else null
+                drawShapedBase(canvas, source, scale, hasBack = back != null, fillScale = artworkFillScale)
             } else if (glassMask == null) {
                 drawBase(canvas, source, scale, hasBack = back != null, preservePackIcon = preservePackIcon)
             }
@@ -1400,20 +1398,21 @@ class IconRenderer(context: Context) {
 
     private fun drawMappedPackForeground(canvas: Canvas, source: Drawable) {
         val size = iconSizePx
+        val foreground = (source as? AdaptiveIconDrawable)?.foreground ?: source
         val maxSide = size * PACK_MAPPED_FOREGROUND_FRACTION
-        val sourceWidth = source.intrinsicWidth.takeIf { it > 0 } ?: size
-        val sourceHeight = source.intrinsicHeight.takeIf { it > 0 } ?: size
+        val sourceWidth = foreground.intrinsicWidth.takeIf { it > 0 } ?: size
+        val sourceHeight = foreground.intrinsicHeight.takeIf { it > 0 } ?: size
         val scale = minOf(maxSide / sourceWidth, maxSide / sourceHeight)
         val width = (sourceWidth * scale).roundToInt().coerceAtLeast(1)
         val height = (sourceHeight * scale).roundToInt().coerceAtLeast(1)
         val left = (size - width) / 2
         val top = (size - height) / 2
-        val oldBounds = Rect(source.bounds)
+        val oldBounds = Rect(foreground.bounds)
         try {
-            source.setBounds(left, top, left + width, top + height)
-            drawDrawableWithoutAdaptiveMask(canvas, source)
+            foreground.setBounds(left, top, left + width, top + height)
+            drawDrawableWithoutAdaptiveMask(canvas, foreground)
         } finally {
-            source.bounds = oldBounds
+            foreground.bounds = oldBounds
         }
     }
 

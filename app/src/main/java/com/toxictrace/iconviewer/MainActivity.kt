@@ -508,12 +508,11 @@ private fun inspect(
             val output = when {
                 // A themed icon keeps its artwork. Add only iconback before applying the selected shape.
                 packIcon != null -> engine.render(
-                    packIcon,
+                    pm.getApplicationIcon(app.info),
                     decoration = packDecoration,
                     shape = form,
                     customShape = custom,
                     glass = selectedGlass,
-                    fillPackArtworkToShape = true,
                     preservePackIcon = true
                 )
                 // Missing themed icons use the pack background and a circular system icon.
@@ -527,7 +526,7 @@ private fun inspect(
             }
             output.let {
                 val note = if (packIcon != null) {
-                    "Готовая иконка appfilter.xml, только маска формы"
+                    "Системный foreground 80% поверх iconback из appfilter.xml"
                 } else {
                     "Системная иконка кругом поверх iconback"
                 }
