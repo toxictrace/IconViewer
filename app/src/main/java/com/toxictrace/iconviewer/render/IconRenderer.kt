@@ -1036,19 +1036,24 @@ class IconRenderer(context: Context) {
                 drawBase(canvas, source, scale, hasBack = back != null, preservePackIcon = preservePackIcon)
             }
 
-            // Mapped icons use the selected shape directly; iconmask is not applied.
-            if (!preservePackIcon) {
-                decoration?.mask?.let { mask ->
+            // Apply the icon-pack mask to the composed back and foreground.
+            decoration?.mask?.let { mask ->
+                val oldMaskBounds = Rect(mask.bounds)
+                try {
+                    mask.setBounds(0, 0, iconSizePx, iconSizePx)
+                    val maskBitmap = drawableToBitmap(mask)
                     val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
                     }
-                    val maskBitmap = drawableToBitmap(mask)
                     canvas.drawBitmap(
                         maskBitmap,
                         null,
                         android.graphics.Rect(0, 0, iconSizePx, iconSizePx),
                         maskPaint
                     )
+                    maskBitmap.recycle()
+                } finally {
+                    mask.bounds = oldMaskBounds
                 }
             }
 
