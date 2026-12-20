@@ -1,7 +1,6 @@
 package com.toxictrace.iconviewer
 
 import android.graphics.Bitmap
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
@@ -85,7 +84,7 @@ fun IconCompositionEditor(
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Предпросмотр", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Text("\${config.order.size} слоёв", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${config.order.size} слоёв", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Box(Modifier.size(104.dp), contentAlignment = Alignment.Center) {
                         if (preview != null) {
@@ -207,7 +206,6 @@ private fun LayerEditorCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .animateContentSize()
             .graphicsLayer {
                 translationY = if (isDragging) dragOffset else 0f
                 shadowElevation = if (isDragging) 18.dp.toPx() else 1.dp.toPx()
@@ -215,16 +213,6 @@ private fun LayerEditorCard(
                 scaleY = if (isDragging) 1.015f else 1f
             }
             .zIndex(if (isDragging) 1f else 0f)
-            .pointerInput(layer) {
-                detectDragGesturesAfterLongPress(
-                    onDragStart = { latestDragStart() },
-                    onDragEnd = { latestDragEnd() },
-                    onDragCancel = { latestDragEnd() }
-                ) { change, amount ->
-                    change.consume()
-                    latestDrag(amount.y)
-                }
-            },
         colors = CardDefaults.cardColors(
             containerColor = if (isDragging) MaterialTheme.colorScheme.secondaryContainer
             else MaterialTheme.colorScheme.surfaceContainer
@@ -234,19 +222,33 @@ private fun LayerEditorCard(
     ) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Filled.DragHandle,
-                    contentDescription = "Перетащить слой",
-                    tint = if (isDragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(28.dp)
-                )
+                Box(
+                    modifier = Modifier.size(44.dp).pointerInput(layer) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { latestDragStart() },
+                            onDragEnd = { latestDragEnd() },
+                            onDragCancel = { latestDragEnd() }
+                        ) { change, amount ->
+                            change.consume()
+                            latestDrag(amount.y)
+                        }
+                    },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Filled.DragHandle,
+                        contentDescription = "Перетащить слой",
+                        tint = if (isDragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
                 Column(Modifier.weight(1f).padding(start = 8.dp)) {
                     Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
                     Text(
-                        "\${index + 1}",
+                        "${index + 1}",
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSecondaryContainer
@@ -280,7 +282,7 @@ private fun AdjustmentControl(
             IconButton(onClick = { onChange((value - 0.01f).coerceIn(minimum, maximum)) }) {
                 Icon(Icons.Filled.Remove, contentDescription = "Уменьшить")
             }
-            Text("\${display}\${suffix}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            Text("${display}${suffix}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
             IconButton(onClick = { onChange((value + 0.01f).coerceIn(minimum, maximum)) }) {
                 Icon(Icons.Filled.Add, contentDescription = "Увеличить")
             }
