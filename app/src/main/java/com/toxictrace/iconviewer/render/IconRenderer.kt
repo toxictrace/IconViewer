@@ -1607,13 +1607,8 @@ class IconRenderer(context: Context) {
             drawDrawableWithoutAdaptiveMask(canvas, source)
             return
         }
-        val oldBounds = Rect(foreground.bounds)
-        try {
-            foreground.setBounds(adaptive.bounds)
-            drawDrawableWithoutAdaptiveMask(canvas, foreground, applyAdaptiveBleed = false)
-        } finally {
-            foreground.bounds = oldBounds
-        }
+        // AdaptiveIconDrawable has already assigned its safe-zone bounds to the foreground.
+        drawDrawableWithoutAdaptiveMask(canvas, foreground, applyAdaptiveBleed = false)
     }
 
     private fun drawDrawableWithoutAdaptiveMask(
