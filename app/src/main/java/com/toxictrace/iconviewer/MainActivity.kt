@@ -196,32 +196,27 @@ private fun IconViewer() {
                             val savedComposition = compositionPrefs.getString("app:${app.packageName}/${app.className}", null)
                                 ?.let { IconCompositionConfig.decode(it) }
                                 ?: compositionPrefs.getString("all", null)?.let { IconCompositionConfig.decode(it) }
-                            val output = if (savedComposition != null) {
-                                renderer.renderComposition(
+                            val output = when {
+                                repository != null -> renderer.renderComposition(
                                     themedIcon ?: source,
                                     decoration,
                                     shape,
                                     custom,
-                                    savedComposition,
+                                    savedComposition ?: IconCompositionConfig.defaults(),
                                     isThemedIcon = themedIcon != null,
-                                    packSelected = repository != null
+                                    packSelected = true
                                 )
-                            } else when {
-                                repository == null -> if (glass == IconGlass.OFF) {
-                                    renderer.renderSystemVariant(source, shape, custom)
-                                } else {
-                                    renderer.renderOwnIcon(source, shape, custom, glass)
-                                }
-                                themedIcon != null -> renderer.render(
-                                    themedIcon,
-                                    decoration = null,
-                                    shape = shape,
-                                    customShape = custom,
-                                    glass = glass,
-                                    fillPackArtworkToShape = shape != com.toxictrace.iconviewer.render.IconShape.SYSTEM,
-                                    preservePackIcon = shape == com.toxictrace.iconviewer.render.IconShape.SYSTEM
+                                savedComposition != null -> renderer.renderComposition(
+                                    source,
+                                    null,
+                                    shape,
+                                    custom,
+                                    savedComposition,
+                                    isThemedIcon = false,
+                                    packSelected = false
                                 )
-                                else -> renderer.renderPackIcon(source, decoration, shape, custom, glass)
+                                glass == IconGlass.OFF -> renderer.renderSystemVariant(source, shape, custom)
+                                else -> renderer.renderOwnIcon(source, shape, custom, glass)
                             }
                             IconRenderer.bitmapOf(output) ?: drawableBitmap(output)
                         }.getOrElse { drawableBitmap(app.sourceDrawable()) }

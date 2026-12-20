@@ -959,22 +959,21 @@ class IconRenderer(context: Context) {
     ): Drawable {
         if (config == IconCompositionConfig.defaults()) {
             return when {
-                packSelected -> renderPackIcon(source, decoration, shape, customShape, glass)
-                isThemedIcon -> render(
+                packSelected && !isThemedIcon -> renderPackIcon(source, decoration, shape, customShape, glass)
+                isThemedIcon -> renderLayerComposition(
                     source,
-                    decoration = null,
-                    shape = shape,
-                    customShape = customShape,
-                    glass = glass,
-                    fillPackArtworkToShape = shape != IconShape.SYSTEM,
-                    preservePackIcon = shape == IconShape.SYSTEM
+                    decoration,
+                    shape,
+                    customShape,
+                    config,
+                    generatedPack = false
                 )
                 glass == IconGlass.OFF -> renderSystemVariant(source, shape, customShape)
                 else -> renderOwnIcon(source, shape, customShape, glass)
             }
         }
         return renderLayerComposition(source, decoration, shape, customShape, config,
-            generatedPack = packSelected)
+            generatedPack = packSelected && !isThemedIcon)
     }
 
     private fun renderLayerComposition(
