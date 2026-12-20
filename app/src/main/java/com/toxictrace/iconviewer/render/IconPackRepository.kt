@@ -422,6 +422,9 @@ class IconPackRepository(private val context: Context) {
         )
     }
 
+    fun themedIcon(packageName: String, className: String): Drawable? =
+        iconLayers(packageName, className)?.foreground
+
     private data class ExtractedDrawableLayers(
         val foreground: Drawable? = null,
         val adaptiveBackground: Drawable? = null,
