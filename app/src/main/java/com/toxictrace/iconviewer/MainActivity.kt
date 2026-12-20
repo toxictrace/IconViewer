@@ -99,10 +99,7 @@ private fun IconViewer() {
     var allError by remember { mutableStateOf<String?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var showCompositionEditor by remember { mutableStateOf(false) }
-    var globalComposition by remember { mutableStateOf(IconCompositionConfig.defaults()) }
-    var composition by remember { mutableStateOf(IconCompositionConfig.defaults()) }
     var editorPreview by remember { mutableStateOf<Bitmap?>(null) }
-    var compositionRevision by remember { mutableIntStateOf(0) }
     var showReportDialog by remember { mutableStateOf(false) }
     var selectedReportSections by remember { mutableStateOf<Set<Int>>(emptySet()) }
     val custom = remember(radii, cuts) { CustomShapeSpec(radii, cuts).sanitized() }
@@ -111,16 +108,8 @@ private fun IconViewer() {
         val loaded = withContext(Dispatchers.IO) { loadApps(context) to com.toxictrace.iconviewer.render.IconPackRepository(context).availablePacks() }
         apps = loaded.first
         packs = loaded.second
-        globalComposition = IconCompositionConfig.decode(context.getSharedPreferences("iconviewer_composition", Context.MODE_PRIVATE).getString("global", null))
     }
-    LaunchedEffect(selected?.packageName, globalComposition) {
-        val packageName = selected?.packageName
-        composition = if (packageName == null) globalComposition else {
-            val prefs = context.getSharedPreferences("iconviewer_composition", Context.MODE_PRIVATE)
-            IconCompositionConfig.decode(prefs.getString("app_$packageName", globalComposition.encode()))
-        }
-    }
-    LaunchedEffect(showCompositionEditor, selected?.packageName, composition, selectedPack?.packageName, shape, glass, custom, shadow) {
+    LaunchedEffect(showCompositionEditor, selected?.packageName, selectedPack?.packageName, shape, glass, custom, shadow) {
         val app = selected
         if (!showCompositionEditor || app == null) {
             editorPreview = null
@@ -131,14 +120,19 @@ private fun IconViewer() {
                     val decoration = repository?.decoration(app.packageName + "/" + app.className)
                     val themed = repository?.themedIcon(app.packageName, app.className) != null
                     val engine = IconRenderer(context).apply { reshapeLegacy = reshape; this.glass = glass; this.shadow = shadow }
-                    val output = engine.render(context.packageManager.getApplicationIcon(app.info), decoration, shape, custom, glass, preservePackIcon = themed, composition = composition)
+                    val source = context.packageManager.getApplicationIcon(app.info)
+                    val output = when {
+                        repository == null -> engine.render(source, null, shape, custom, glass)
+                        themed -> engine.render(source, decoration, shape, custom, glass, preservePackIcon = true)
+                        else -> engine.renderPackIcon(source, decoration, shape, custom, glass)
+                    }
                     IconRenderer.bitmapOf(output) ?: drawableBitmap(output)
                 }
             }
             editorPreview = rendered.getOrNull()
         }
     }
-    LaunchedEffect(allMode, apps, selectedPack?.packageName, shape, reshape, glass, shadow, custom, globalComposition, compositionRevision) {
+    LaunchedEffect(allMode, apps, selectedPack?.packageName, shape, reshape, glass, shadow, custom) {
         if (!allMode || apps.isEmpty()) { allPreviews = emptyList(); allLoading = false }
         else {
             allLoading = true
@@ -148,16 +142,14 @@ private fun IconViewer() {
                     val pm = context.packageManager
                     val repository = selectedPack?.let { com.toxictrace.iconviewer.render.IconPackRepository(context).also { pack -> pack.load(it.packageName) } }
                     val renderer = IconRenderer(context).apply { reshapeLegacy = reshape; this.glass = glass; this.shadow = shadow }
-                    val preferences = context.getSharedPreferences("iconviewer_composition", Context.MODE_PRIVATE)
                     apps.map { app ->
-                        val appComposition = IconCompositionConfig.decode(preferences.getString("app_${app.packageName}", globalComposition.encode()))
                         val bitmap = runCatching {
                             val source = pm.getApplicationIcon(app.info)
                             val themed = repository?.themedIcon(app.packageName, app.className)
                             val output = when {
-                                repository == null -> renderer.render(source, null, shape, custom, glass, composition = appComposition)
-                                themed != null -> renderer.render(source, repository.decoration(app.packageName + "/" + app.className), shape, custom, glass, preservePackIcon = true, composition = appComposition)
-                                else -> renderer.renderPackIcon(source, repository.decoration(app.packageName + "/" + app.className), shape, custom, glass, composition = appComposition)
+                                repository == null -> renderer.render(source, null, shape, custom, glass)
+                                themed != null -> renderer.render(source, repository.decoration(app.packageName + "/" + app.className), shape, custom, glass, preservePackIcon = true)
+                                else -> renderer.renderPackIcon(source, repository.decoration(app.packageName + "/" + app.className), shape, custom, glass)
                             }
                             IconRenderer.bitmapOf(output) ?: drawableBitmap(output)
                         }.getOrElse { drawableBitmap(pm.getApplicationIcon(app.info)) }
@@ -169,7 +161,7 @@ private fun IconViewer() {
             allLoading = false
         }
     }
-    LaunchedEffect(selected?.packageName, selectedPack?.packageName, shape, reshape, glass, shadow, custom, composition) {
+    LaunchedEffect(selected?.packageName, selectedPack?.packageName, shape, reshape, glass, shadow, custom) {
         val app = selected
         if (app == null) {
             inspection = null
@@ -178,7 +170,7 @@ private fun IconViewer() {
             inspection = null
             inspectionError = null
             val result = withContext(Dispatchers.Default) {
-                runCatching { inspect(context, app, shape, reshape, glass, shadow, custom, selectedPack?.packageName, composition) }
+                runCatching { inspect(context, app, shape, reshape, glass, shadow, custom, selectedPack?.packageName) }
             }
             result.onSuccess { inspection = it }
                 .onFailure { error ->
@@ -207,7 +199,7 @@ private fun IconViewer() {
             },
             actions = {
                 inspection?.let { TextButton(onClick = { selectedReportSections = emptySet(); showReportDialog = true }) { Text("Отчёт") } }
-                if (selected != null) TextButton(onClick = { showCompositionEditor = true }) { Text("Слои") }
+                if (selected != null) TextButton(onClick = { showCompositionEditor = true }) { Text("Алгоритм") }
                 TextButton(onClick = { showSettings = true }) { Text("Настройки") }
             }
         )
@@ -439,24 +431,14 @@ private fun IconViewer() {
         Dialog(onDismissRequest = { showCompositionEditor = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             IconCompositionEditor(
                 appLabel = selected!!.label,
-                config = composition,
                 preview = editorPreview,
-                onChange = { composition = it },
-                onSaveForApp = {
-                    context.getSharedPreferences("iconviewer_composition", Context.MODE_PRIVATE)
-                        .edit().putString("app_${selected!!.packageName}", composition.encode()).apply()
-                    compositionRevision++
-                    showCompositionEditor = false
-                },
-                onApplyToAll = {
-                    val prefs = context.getSharedPreferences("iconviewer_composition", Context.MODE_PRIVATE)
-                    val edit = prefs.edit().putString("global", composition.encode())
-                    prefs.all.keys.filter { it.startsWith("app_") }.forEach { edit.remove(it) }
-                    edit.apply()
-                    globalComposition = composition
-                    compositionRevision++
-                    showCompositionEditor = false
-                },
+                steps = listOf(
+                    "Определение типа исходной иконки",
+                    "Построение области выбранной формы",
+                    "Отрисовка исходного artwork по алгоритму Supernova",
+                    "Обработка слоёв IconBack, IconMask и IconUpon при наличии пакета",
+                    "Применение Glass и Shadow согласно настройкам"
+                ),
                 onClose = { showCompositionEditor = false }
             )
         }
@@ -518,8 +500,7 @@ private fun loadApps(context: Context): List<AppRow> {
 private fun inspect(
     context: Context, app: AppRow, selectedShape: IconShape,
     selectedLegacy: ReshapeLegacy, selectedGlass: IconGlass,
-    shadow: Boolean, custom: CustomShapeSpec, packPackage: String?,
-    composition: IconCompositionConfig = IconCompositionConfig.defaults()
+    shadow: Boolean, custom: CustomShapeSpec, packPackage: String?
 ): Inspection {
     val pm = context.packageManager
     fun render(shape: IconShape, legacy: ReshapeLegacy, glass: IconGlass): Bitmap {
@@ -528,7 +509,7 @@ private fun inspect(
             this.glass = glass
             this.shadow = shadow
         }
-        val output = engine.render(pm.getApplicationIcon(app.info), null, shape, custom, glass, composition = composition)
+        val output = engine.render(pm.getApplicationIcon(app.info), null, shape, custom, glass)
         return IconRenderer.bitmapOf(output) ?: drawableBitmap(output)
     }
     val shapes = iconShapes.map { Preview(it.name, "Форма маски", render(it, selectedLegacy, selectedGlass)) }
@@ -577,16 +558,15 @@ private fun inspect(
                     customShape = custom,
                     glass = selectedGlass,
                     preservePackIcon = true,
-                    composition = composition
                 )
                 // Missing themed icons use the pack background and a circular system icon.
                 else -> engine.renderPackIcon(
                     pm.getApplicationIcon(app.info),
-                    packDecoration?.copy(mask = null, upon = null),
+                    packDecoration,
                     form,
                     custom,
                     selectedGlass,
-                    composition = composition
+
                 )
             }
             output.let {

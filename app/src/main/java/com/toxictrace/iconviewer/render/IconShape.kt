@@ -25,6 +25,7 @@ enum class IconShape {
     PLATFORM,
     CUSTOM;
 
+    // Its name in the store and in a backup, read back leniently.
     companion object {
         fun fromName(name: String): IconShape = entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: SYSTEM
 
