@@ -964,7 +964,8 @@ class IconRenderer(context: Context) {
             customShape,
             config,
             isThemedIcon = layers.hasMappedIcon,
-            packSelected = true
+            packSelected = true,
+            sourceIsExtractedForeground = true
         )
     }
 
@@ -983,7 +984,8 @@ class IconRenderer(context: Context) {
             customShape,
             config,
             isThemedIcon = layers.hasMappedIcon,
-            packSelected = true
+            packSelected = true,
+            sourceIsExtractedForeground = true
         )
     }
 
@@ -994,7 +996,8 @@ class IconRenderer(context: Context) {
         customShape: CustomShapeSpec?,
         config: IconCompositionConfig,
         isThemedIcon: Boolean = false,
-        packSelected: Boolean = decoration != null
+        packSelected: Boolean = decoration != null,
+        sourceIsExtractedForeground: Boolean = false
     ): Drawable {
         if (config == IconCompositionConfig.defaults()) {
             return when {
@@ -1005,14 +1008,16 @@ class IconRenderer(context: Context) {
                     shape,
                     customShape,
                     config,
-                    generatedPack = false
+                    generatedPack = false,
+                    sourceIsExtractedForeground = sourceIsExtractedForeground
                 )
                 glass == IconGlass.OFF -> renderSystemVariant(source, shape, customShape)
                 else -> renderOwnIcon(source, shape, customShape, glass)
             }
         }
         return renderLayerComposition(source, decoration, shape, customShape, config,
-            generatedPack = packSelected && !isThemedIcon)
+            generatedPack = packSelected && !isThemedIcon,
+            sourceIsExtractedForeground = sourceIsExtractedForeground)
     }
 
     fun renderEditorLayers(
@@ -1022,7 +1027,8 @@ class IconRenderer(context: Context) {
         customShape: CustomShapeSpec?,
         config: IconCompositionConfig,
         isThemedIcon: Boolean = false,
-        packSelected: Boolean = decoration != null
+        packSelected: Boolean = decoration != null,
+        sourceIsExtractedForeground: Boolean = false
     ): Map<CompositionLayer, Bitmap> {
         val layers = linkedMapOf<CompositionLayer, Bitmap>()
         val rendered = renderLayerComposition(
@@ -1032,6 +1038,7 @@ class IconRenderer(context: Context) {
             customShape,
             config,
             generatedPack = packSelected && !isThemedIcon,
+            sourceIsExtractedForeground = sourceIsExtractedForeground,
             onLayerCaptured = { layer, bitmap ->
                 layers[layer] = bitmap.copy(Bitmap.Config.ARGB_8888, true)
             }
@@ -1047,6 +1054,7 @@ class IconRenderer(context: Context) {
         customShape: CustomShapeSpec?,
         config: IconCompositionConfig,
         generatedPack: Boolean,
+        sourceIsExtractedForeground: Boolean = false,
         onLayerCaptured: ((CompositionLayer, Bitmap) -> Unit)? = null
     ): Drawable {
         val size = iconSizePx
@@ -1113,7 +1121,11 @@ class IconRenderer(context: Context) {
                 val oldBounds = Rect(source.bounds)
                 try {
                     source.setBounds(0, 0, size, size)
-                    drawDrawableForegroundWithoutAdaptiveMask(Canvas(bitmap), source)
+                    if (sourceIsExtractedForeground) {
+                        source.draw(Canvas(bitmap))
+                    } else {
+                        drawDrawableForegroundWithoutAdaptiveMask(Canvas(bitmap), source)
+                    }
                 } finally {
                     source.bounds = oldBounds
                 }
