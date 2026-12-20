@@ -3,7 +3,7 @@ package com.toxictrace.iconviewer.render
 import org.json.JSONArray
 import org.json.JSONObject
 
-enum class CompositionLayer { ICON_BACK, FOREGROUND, ICON_MASK, SHAPE_CROP, ICON_UPON }
+enum class CompositionLayer { ICON_BACK, FOREGROUND, ICON_MASK, ICON_UPON, SHAPE_CROP }
 
 data class LayerAdjustment(val enabled: Boolean = true, val scale: Float = 1f, val offsetX: Float = 0f, val offsetY: Float = 0f)
 
