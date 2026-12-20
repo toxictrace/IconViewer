@@ -294,11 +294,18 @@ class IconPackRepository(private val context: Context) {
     // The ADW format numbers image variants: img1, img2, img3, etc.
     // Sort by the numeric suffix because XML attribute order is not guaranteed.
     private fun imageVariants(parser: XmlPullParser): List<String> =
-        (0 until parser.attributeCount).mapNotNull { index ->
-            val name = parser.getAttributeName(index)
-            val number = name.removePrefix("img").toIntOrNull() ?: return@mapNotNull null
-            number to parser.getAttributeValue(index)
-        }.sortedBy { it.first }.map { it.second }
+        buildList {
+            for (index in 0 until parser.attributeCount) {
+                val name = parser.getAttributeName(index)
+                val number = when {
+                    name == "img" -> 0
+                    name.startsWith("img") -> name.removePrefix("img").toIntOrNull()
+                    else -> null
+                } ?: continue
+                val value = parser.getAttributeValue(index)?.takeIf { it.isNotBlank() } ?: continue
+                add(number to value)
+            }
+        }.distinctBy { it.first }.sortedBy { it.first }.map { it.second }
 
     // The loaded pack's drawables by name (PackDrawableIds): a lookup per
     // icon, where asking the pack by name cost a fifth of a millisecond.
