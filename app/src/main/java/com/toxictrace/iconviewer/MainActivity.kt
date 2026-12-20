@@ -191,7 +191,7 @@ private fun IconViewer() {
                                 else -> renderer.renderPackIcon(source, decoration, shape, custom, glass)
                             }
                             IconRenderer.bitmapOf(output) ?: drawableBitmap(output)
-                        }.getOrElse { drawableBitmap(pm.getApplicationIcon(app.info)) }
+                        }.getOrElse { drawableBitmap(app.sourceDrawable()) }
                         Preview(app.label, app.packageName, bitmap)
                     }
                 }
@@ -555,7 +555,7 @@ private fun inspect(
             this.glass = glass
             this.shadow = shadow
         }
-        val source = pm.getApplicationIcon(app.info)
+        val source = app.sourceDrawable()
         val output = if (glass == IconGlass.OFF) {
             engine.renderSystemVariant(source, shape, custom)
         } else {
@@ -613,7 +613,7 @@ private fun inspect(
                 )
                 // Missing themed icons use the pack background and a circular system icon.
                 else -> engine.renderPackIcon(
-                    pm.getApplicationIcon(app.info),
+                    app.sourceDrawable(),
                     packDecoration,
                     form,
                     custom,
@@ -640,7 +640,7 @@ private fun inspect(
         else -> null
     }
 
-    val sourceDrawable = pm.getApplicationIcon(app.info)
+    val sourceDrawable = app.sourceDrawable()
     val oldBounds = Rect(sourceDrawable.bounds)
     val source = drawableBitmap(sourceDrawable)
     val pixels = IntArray(source.width * source.height)
@@ -648,7 +648,7 @@ private fun inspect(
     val visible = pixels.count { Color.alpha(it) > 0 }
     val bounds = alphaBounds(source)
     val density = context.resources.displayMetrics
-    val adaptive = pm.getApplicationIcon(app.info) as? AdaptiveIconDrawable
+    val adaptive = app.sourceDrawable() as? AdaptiveIconDrawable
     val adaptiveDiagnostics = adaptive?.let { inspectAdaptiveIcon(it, context.resources) }
     val classifier = IconRenderer(context).inspectLegacyKind(app.sourceDrawable())
     val silhouette = SilhouetteMask.of(pixels, source.width, source.height)
