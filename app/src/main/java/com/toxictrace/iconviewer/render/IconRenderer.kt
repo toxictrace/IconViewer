@@ -948,6 +948,45 @@ class IconRenderer(context: Context) {
     // The icon onto the canvas: a pack's back, the source - as glass, shaped
     // or plain - then the pack's mask and upon. The glass pane's outline
     // when it drew one.
+    // One extracted layer set feeds both the icon preview and the composition editor.
+    fun renderComposition(
+        layers: IconPackLayers,
+        shape: IconShape,
+        customShape: CustomShapeSpec?,
+        config: IconCompositionConfig
+    ): Drawable {
+        val source = layers.foreground
+            ?: android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+        return renderComposition(
+            source,
+            layers.decoration,
+            shape,
+            customShape,
+            config,
+            isThemedIcon = layers.hasMappedIcon,
+            packSelected = true
+        )
+    }
+
+    fun renderEditorLayers(
+        layers: IconPackLayers,
+        shape: IconShape,
+        customShape: CustomShapeSpec?,
+        config: IconCompositionConfig
+    ): Map<CompositionLayer, Bitmap> {
+        val source = layers.foreground
+            ?: android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+        return renderEditorLayers(
+            source,
+            layers.decoration,
+            shape,
+            customShape,
+            config,
+            isThemedIcon = layers.hasMappedIcon,
+            packSelected = true
+        )
+    }
+
     fun renderComposition(
         source: Drawable,
         decoration: IconPackDecoration?,
