@@ -30,6 +30,7 @@ import androidx.compose.ui.zIndex
 import com.toxictrace.iconviewer.render.CompositionLayer
 import com.toxictrace.iconviewer.render.IconCompositionConfig
 import com.toxictrace.iconviewer.render.LayerAdjustment
+import kotlin.math.roundToInt
 
 @Composable
 fun IconCompositionEditor(
@@ -106,6 +107,12 @@ fun IconCompositionEditor(
                 }
             }
 
+            val dragStepPx = with(density) { 112.dp.toPx() }
+            val draggedIndex = draggingLayer?.let { config.order.indexOf(it) } ?: -1
+            val dropTargetIndex = if (draggedIndex >= 0) {
+                (draggedIndex + (dragOffset / dragStepPx).roundToInt()).coerceIn(0, config.order.lastIndex)
+            } else -1
+
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
@@ -117,29 +124,23 @@ fun IconCompositionEditor(
                         index = index,
                         value = config.adjustment(layer),
                         isDragging = draggingLayer == layer,
+                        isDropTarget = draggingLayer != null && layer != draggingLayer && index == dropTargetIndex,
                         dragOffset = dragOffset,
                         onValueChange = { onChange(config.update(layer, it)) },
                         onDragStart = { draggingLayer = layer; dragOffset = 0f },
                         onDrag = { delta ->
-                            if (draggingLayer == layer) {
-                                dragOffset += delta
-                                val threshold = with(density) { 112.dp.toPx() }
-                                val currentIndex = config.order.indexOf(layer)
-                                when {
-                                    dragOffset > threshold && currentIndex < config.order.lastIndex -> {
-                                        onChange(config.moveTo(layer, currentIndex + 1))
-                                        dragOffset -= threshold
-                                    }
-                                    dragOffset < -threshold && currentIndex > 0 -> {
-                                        onChange(config.moveTo(layer, currentIndex - 1))
-                                        dragOffset += threshold
-                                    }
-                                    currentIndex == 0 && dragOffset < 0f -> dragOffset = 0f
-                                    currentIndex == config.order.lastIndex && dragOffset > 0f -> dragOffset = 0f
-                                }
-                            }
+                            if (draggingLayer == layer) dragOffset += delta
                         },
-                        onDragEnd = { draggingLayer = null; dragOffset = 0f }
+                        onDragEnd = {
+                            val currentIndex = config.order.indexOf(layer)
+                            val targetIndex = (currentIndex + (dragOffset / dragStepPx).roundToInt())
+                                .coerceIn(0, config.order.lastIndex)
+                            if (currentIndex >= 0 && targetIndex != currentIndex) {
+                                onChange(config.moveTo(layer, targetIndex))
+                            }
+                            draggingLayer = null
+                            dragOffset = 0f
+                        }
                     )
                 }
             }
@@ -179,6 +180,7 @@ private fun LayerEditorCard(
     index: Int,
     value: LayerAdjustment,
     isDragging: Boolean,
+    isDropTarget: Boolean,
     dragOffset: Float,
     onValueChange: (LayerAdjustment) -> Unit,
     onDragStart: () -> Unit,
@@ -214,8 +216,11 @@ private fun LayerEditorCard(
             }
             .zIndex(if (isDragging) 1f else 0f)
         colors = CardDefaults.cardColors(
-            containerColor = if (isDragging) MaterialTheme.colorScheme.secondaryContainer
-            else MaterialTheme.colorScheme.surfaceContainer
+            containerColor = when {
+                isDragging -> MaterialTheme.colorScheme.secondaryContainer
+                isDropTarget -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                else -> MaterialTheme.colorScheme.surfaceContainer
+            }
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = if (isDragging) 8.dp else 1.dp),
         shape = MaterialTheme.shapes.large
