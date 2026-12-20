@@ -553,7 +553,7 @@ private fun inspect(
             val output = when {
                 // A themed icon keeps its artwork. Add only iconback before applying the selected shape.
                 packIcon != null -> engine.render(
-                    pm.getApplicationIcon(app.info),
+                    packIcon,
                     decoration = packDecoration,
                     shape = form,
                     customShape = custom,
