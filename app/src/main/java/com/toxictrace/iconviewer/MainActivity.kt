@@ -114,6 +114,11 @@ private fun IconViewer() {
     var showSettings by remember { mutableStateOf(false) }
     var showCompositionEditor by remember { mutableStateOf(false) }
     var editorPreview by remember { mutableStateOf<Bitmap?>(null) }
+    val compositionPrefs = remember { context.getSharedPreferences("icon_composition", Context.MODE_PRIVATE) }
+    val compositionKey = selected?.let { "${it.packageName}/${it.className}" } ?: ""
+    var compositionConfig by remember(compositionKey) {
+        mutableStateOf(IconCompositionConfig.decode(compositionPrefs.getString("app:$compositionKey", compositionPrefs.getString("all", null))))
+    }
     var showReportDialog by remember { mutableStateOf(false) }
     var selectedReportSections by remember { mutableStateOf<Set<Int>>(emptySet()) }
     val custom = remember(radii, cuts) { CustomShapeSpec(radii, cuts).sanitized() }
@@ -123,7 +128,7 @@ private fun IconViewer() {
         apps = loaded.first
         packs = loaded.second
     }
-    LaunchedEffect(showCompositionEditor, selected?.packageName, selectedPack?.packageName, shape, glass, custom, shadow) {
+    LaunchedEffect(showCompositionEditor, selected?.packageName, selected?.className, selectedPack?.packageName, shape, custom, reshape, glass, shadow, compositionConfig) {
         val app = selected
         if (!showCompositionEditor || app == null) {
             editorPreview = null
@@ -134,24 +139,7 @@ private fun IconViewer() {
                     val decoration = repository?.decoration(app.packageName + "/" + app.className)
                     val themedIcon = repository?.themedIcon(app.packageName, app.className)
                     val engine = IconRenderer(context).apply { reshapeLegacy = reshape; this.glass = glass; this.shadow = shadow }
-                    val source = app.sourceDrawable()
-                    val output = when {
-                        repository == null -> if (glass == IconGlass.OFF) {
-                            engine.renderSystemVariant(source, shape, custom)
-                        } else {
-                            engine.renderOwnIcon(source, shape, custom, glass)
-                        }
-                        themedIcon != null -> engine.render(
-                            themedIcon,
-                            decoration = null,
-                            shape = shape,
-                            customShape = custom,
-                            glass = glass,
-                            fillPackArtworkToShape = shape != com.toxictrace.iconviewer.render.IconShape.SYSTEM,
-                            preservePackIcon = shape == com.toxictrace.iconviewer.render.IconShape.SYSTEM
-                        )
-                        else -> engine.renderPackIcon(source, decoration, shape, custom, glass)
-                    }
+                    val output = engine.renderComposition(themedIcon ?: app.sourceDrawable(), if (themedIcon != null) null else decoration, shape, custom, compositionConfig)
                     IconRenderer.bitmapOf(output) ?: drawableBitmap(output)
                 }
             }
@@ -470,14 +458,12 @@ private fun IconViewer() {
         Dialog(onDismissRequest = { showCompositionEditor = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             IconCompositionEditor(
                 appLabel = selected!!.label,
+                config = compositionConfig,
                 preview = editorPreview,
-                steps = listOf(
-                    "Определение типа исходной иконки",
-                    "Построение области выбранной формы",
-                    "Отрисовка исходного artwork по алгоритму Supernova",
-                    "Обработка слоёв IconBack, IconMask и IconUpon при наличии пакета",
-                    "Применение Glass и Shadow согласно настройкам"
-                ),
+                onChange = { compositionConfig = it },
+                onSaveForApp = { compositionPrefs.edit().putString("app:$compositionKey", compositionConfig.encode()).apply() },
+                onApplyToAll = { compositionPrefs.edit().putString("all", compositionConfig.encode()).apply() },
+                onReset = { compositionConfig = IconCompositionConfig.defaults() },
                 onClose = { showCompositionEditor = false }
             )
         }

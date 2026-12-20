@@ -13,12 +13,13 @@ data class IconCompositionConfig(
 ) {
     fun adjustment(layer: CompositionLayer): LayerAdjustment = adjustments[layer] ?: LayerAdjustment()
     fun update(layer: CompositionLayer, value: LayerAdjustment) = copy(adjustments = adjustments + (layer to value))
-    fun move(layer: CompositionLayer, direction: Int): IconCompositionConfig {
+    fun move(layer: CompositionLayer, direction: Int): IconCompositionConfig = moveTo(layer, order.indexOf(layer) + direction)
+
+    fun moveTo(layer: CompositionLayer, targetIndex: Int): IconCompositionConfig {
         val index = order.indexOf(layer)
-        val target = index + direction
-        if (index < 0 || target !in order.indices) return this
+        if (index < 0 || targetIndex !in order.indices || targetIndex == index) return this
         val next = order.toMutableList()
-        next.add(target, next.removeAt(index))
+        next.add(targetIndex, next.removeAt(index))
         return copy(order = next)
     }
     fun encode(): String {
