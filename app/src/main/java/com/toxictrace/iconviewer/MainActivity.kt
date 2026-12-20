@@ -165,7 +165,7 @@ private fun IconViewer() {
                     val engine = IconRenderer(context).apply { reshapeLegacy = reshape; this.glass = glass; this.shadow = shadow }
                     val output = engine.renderComposition(
                         themedIcon ?: app.sourceDrawable(),
-                        if (themedIcon != null) null else decoration,
+                        decoration,
                         shape,
                         custom,
                         compositionConfig,
@@ -199,7 +199,7 @@ private fun IconViewer() {
                             val output = if (savedComposition != null) {
                                 renderer.renderComposition(
                                     themedIcon ?: source,
-                                    if (themedIcon != null) null else decoration,
+                                    decoration,
                                     shape,
                                     custom,
                                     savedComposition,
@@ -650,7 +650,7 @@ private fun inspect(
         val decoration = packRepository?.decoration(packComponent)
         val output = engine.renderComposition(
             themedIcon ?: source,
-            if (themedIcon != null) null else decoration,
+            decoration,
             shape,
             custom,
             compositionConfig,
@@ -693,7 +693,7 @@ private fun inspect(
             }
             val output = engine.renderComposition(
                 packIcon ?: app.sourceDrawable(),
-                if (packIcon != null) null else packDecoration,
+                packDecoration,
                 form,
                 custom,
                 compositionConfig,

@@ -959,7 +959,7 @@ class IconRenderer(context: Context) {
     ): Drawable {
         if (config == IconCompositionConfig.defaults()) {
             return when {
-                packSelected && !isThemedIcon -> renderPackIcon(source, decoration, shape, customShape, glass)
+                packSelected -> renderPackIcon(source, decoration, shape, customShape, glass)
                 isThemedIcon -> render(
                     source,
                     decoration = null,
@@ -974,7 +974,7 @@ class IconRenderer(context: Context) {
             }
         }
         return renderLayerComposition(source, decoration, shape, customShape, config,
-            generatedPack = packSelected && !isThemedIcon)
+            generatedPack = packSelected)
     }
 
     private fun renderLayerComposition(
