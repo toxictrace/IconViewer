@@ -118,12 +118,12 @@ private fun IconViewer() {
                 runCatching {
                     val repository = selectedPack?.let { pack -> com.toxictrace.iconviewer.render.IconPackRepository(context).also { it.load(pack.packageName) } }
                     val decoration = repository?.decoration(app.packageName + "/" + app.className)
-                    val themed = repository?.themedIcon(app.packageName, app.className) != null
+                    val themedIcon = repository?.themedIcon(app.packageName, app.className)
                     val engine = IconRenderer(context).apply { reshapeLegacy = reshape; this.glass = glass; this.shadow = shadow }
                     val source = context.packageManager.getApplicationIcon(app.info)
                     val output = when {
                         repository == null -> engine.render(source, null, shape, custom, glass)
-                        themed -> engine.render(source, decoration, shape, custom, glass, preservePackIcon = true)
+                        themedIcon != null -> engine.render(themedIcon, decoration, shape, custom, glass, preservePackIcon = true)
                         else -> engine.renderPackIcon(source, decoration, shape, custom, glass)
                     }
                     IconRenderer.bitmapOf(output) ?: drawableBitmap(output)
@@ -145,11 +145,12 @@ private fun IconViewer() {
                     apps.map { app ->
                         val bitmap = runCatching {
                             val source = pm.getApplicationIcon(app.info)
-                            val themed = repository?.themedIcon(app.packageName, app.className)
+                            val themedIcon = repository?.themedIcon(app.packageName, app.className)
+                            val decoration = repository?.decoration(app.packageName + "/" + app.className)
                             val output = when {
                                 repository == null -> renderer.render(source, null, shape, custom, glass)
-                                themed != null -> renderer.render(source, repository.decoration(app.packageName + "/" + app.className), shape, custom, glass, preservePackIcon = true)
-                                else -> renderer.renderPackIcon(source, repository.decoration(app.packageName + "/" + app.className), shape, custom, glass)
+                                themedIcon != null -> renderer.render(themedIcon, decoration, shape, custom, glass, preservePackIcon = true)
+                                else -> renderer.renderPackIcon(source, decoration, shape, custom, glass)
                             }
                             IconRenderer.bitmapOf(output) ?: drawableBitmap(output)
                         }.getOrElse { drawableBitmap(pm.getApplicationIcon(app.info)) }
