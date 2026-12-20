@@ -1912,9 +1912,6 @@ class IconRenderer(context: Context) {
                 val foreground = indices.filter {
                     foregroundId != 0 && drawable.getId(it) == foregroundId
                 }
-                val background = indices.filter {
-                    drawable.getId(it) == android.R.id.background
-                }
                 val selected = when {
                     adaptive.isNotEmpty() -> adaptive
                     foreground.isNotEmpty() -> foreground
