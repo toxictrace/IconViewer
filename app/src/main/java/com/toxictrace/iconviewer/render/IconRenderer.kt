@@ -1052,9 +1052,11 @@ class IconRenderer(context: Context) {
             bitmap.recycle()
         }
 
-        // This is the exact source bitmap used by Supernova's generated-pack renderer.
-        // Foreground generation must transform this bitmap, not extract AdaptiveIconDrawable.foreground.
-        val sourceBitmap = if (generatedPack) createBitmap(size, size).also { bitmap ->
+        // Reuse generated-pack composition only when a mapped icon has no source IconBack.
+        // Existing source backgrounds keep their original layer extraction path.
+        val synthesizeMissingBack = !generatedPack && !containsDrawableBackground(source)
+        val useGeneratedComposition = generatedPack || synthesizeMissingBack
+        val sourceBitmap = if (useGeneratedComposition) createBitmap(size, size).also { bitmap ->
             val oldBounds = Rect(source.bounds)
             try {
                 source.setBounds(0, 0, size, size)
@@ -1159,6 +1161,16 @@ class IconRenderer(context: Context) {
                             }
                             backCanvas.restore()
                         }
+                    } else if (synthesizeMissingBack) {
+                        backCanvas.save()
+                        backCanvas.clipPath(platePath)
+                        if (!usesPackMask) {
+                            backCanvas.drawPath(
+                                platePath,
+                                Paint(Paint.ANTI_ALIAS_FLAG).apply { color = plateColor }
+                            )
+                        }
+                        backCanvas.restore()
                     } else {
                         val oldBounds = Rect(source.bounds)
                         try {
@@ -1997,6 +2009,21 @@ class IconRenderer(context: Context) {
             is DrawableWrapper -> drawable.drawable?.let(::containsAdaptiveIcon) == true
             is LayerDrawable -> (0 until drawable.numberOfLayers).any {
                 containsAdaptiveIcon(drawable.getDrawable(it))
+            }
+            else -> false
+        }
+
+    private fun containsDrawableBackground(drawable: Drawable): Boolean =
+        when (drawable) {
+            is AdaptiveIconDrawable -> drawable.background != null
+            is DrawableWrapper -> drawable.drawable?.let(::containsDrawableBackground) == true
+            is LayerDrawable -> {
+                val hasExplicitBackground = (0 until drawable.numberOfLayers).any {
+                    drawable.getId(it) == android.R.id.background
+                }
+                hasExplicitBackground || (0 until drawable.numberOfLayers).any {
+                    containsDrawableBackground(drawable.getDrawable(it))
+                }
             }
             else -> false
         }
