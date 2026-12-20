@@ -1,0 +1,63 @@
+package com.toxictrace.iconviewer.render
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+enum class CompositionLayer { ICON_BACK, FOREGROUND, ICON_MASK, SHAPE_CROP, ICON_UPON }
+
+data class LayerAdjustment(val enabled: Boolean = true, val scale: Float = 1f, val offsetX: Float = 0f, val offsetY: Float = 0f)
+
+data class IconCompositionConfig(
+    val order: List<CompositionLayer> = CompositionLayer.entries,
+    val adjustments: Map<CompositionLayer, LayerAdjustment> = defaultAdjustments()
+) {
+    fun adjustment(layer: CompositionLayer): LayerAdjustment = adjustments[layer] ?: LayerAdjustment()
+    fun update(layer: CompositionLayer, value: LayerAdjustment) = copy(adjustments = adjustments + (layer to value))
+    fun move(layer: CompositionLayer, direction: Int): IconCompositionConfig {
+        val index = order.indexOf(layer)
+        val target = index + direction
+        if (index < 0 || target !in order.indices) return this
+        val next = order.toMutableList()
+        next.add(target, next.removeAt(index))
+        return copy(order = next)
+    }
+    fun encode(): String {
+        val root = JSONObject().put("order", JSONArray(order.map { it.name }))
+        val values = JSONObject()
+        CompositionLayer.entries.forEach { layer ->
+            val item = adjustment(layer)
+            values.put(layer.name, JSONObject().put("enabled", item.enabled).put("scale", item.scale.toDouble()).put("x", item.offsetX.toDouble()).put("y", item.offsetY.toDouble()))
+        }
+        return root.put("adjustments", values).toString()
+    }
+    companion object {
+        fun defaults() = IconCompositionConfig()
+        private fun defaultAdjustments() = CompositionLayer.entries.associateWith { LayerAdjustment() }
+        fun decode(raw: String?): IconCompositionConfig {
+            if (raw.isNullOrBlank()) return defaults()
+            return runCatching {
+                val root = JSONObject(raw)
+                val defaults = defaults()
+                val sourceOrder = root.optJSONArray("order")
+                val order = buildList {
+                    if (sourceOrder != null) for (i in 0 until sourceOrder.length()) {
+                        runCatching { CompositionLayer.valueOf(sourceOrder.getString(i)) }.getOrNull()?.let { if (it !in this) add(it) }
+                    }
+                    CompositionLayer.entries.forEach { if (it !in this) add(it) }
+                }
+                val values = root.optJSONObject("adjustments")
+                val adjustments = CompositionLayer.entries.associateWith { layer ->
+                    val fallback = defaults.adjustment(layer)
+                    val item = values?.optJSONObject(layer.name) ?: return@associateWith fallback
+                    LayerAdjustment(
+                        item.optBoolean("enabled", fallback.enabled),
+                        item.optDouble("scale", 1.0).toFloat().coerceIn(0.1f, 2f),
+                        item.optDouble("x", 0.0).toFloat().coerceIn(-0.5f, 0.5f),
+                        item.optDouble("y", 0.0).toFloat().coerceIn(-0.5f, 0.5f)
+                    )
+                }
+                IconCompositionConfig(order, adjustments)
+            }.getOrDefault(defaults())
+        }
+    }
+}

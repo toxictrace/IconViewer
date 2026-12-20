@@ -98,8 +98,10 @@ class IconRenderer(context: Context) {
         customShape: CustomShapeSpec? = null,
         glass: IconGlass = this.glass,
         fillPackArtworkToShape: Boolean = false,
-        preservePackIcon: Boolean = false
+        preservePackIcon: Boolean = false,
+        composition: IconCompositionConfig? = null
     ): Drawable {
+        composition?.let { return renderLayerComposition(source, decoration, shape, customShape, it) }
         val bitmap = Bitmap.createBitmap(iconSizePx, iconSizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
@@ -128,8 +130,10 @@ class IconRenderer(context: Context) {
         decoration: IconPackDecoration?,
         shape: IconShape,
         customShape: CustomShapeSpec?,
-        glass: IconGlass = IconGlass.OFF
+        glass: IconGlass = IconGlass.OFF,
+        composition: IconCompositionConfig? = null
     ): Drawable {
+        composition?.let { return renderLayerComposition(source, decoration, shape, customShape, it) }
         val size = iconSizePx
 
         // Missing SYSTEM pack entries reuse the existing System variant renderer.
@@ -990,6 +994,62 @@ class IconRenderer(context: Context) {
     // The icon onto the canvas: a pack's back, the source - as glass, shaped
     // or plain - then the pack's mask and upon. The glass pane's outline
     // when it drew one.
+    private fun renderLayerComposition(source: Drawable, decoration: IconPackDecoration?, shape: IconShape, customShape: CustomShapeSpec?, config: IconCompositionConfig): Drawable {
+        val size = iconSizePx
+        val output = createBitmap(size, size)
+        val canvas = Canvas(output)
+        fun destination(value: LayerAdjustment, base: Float): RectF {
+            val extent = size * base * value.scale
+            val cx = size / 2f + size * value.offsetX
+            val cy = size / 2f + size * value.offsetY
+            return RectF(cx - extent / 2f, cy - extent / 2f, cx + extent / 2f, cy + extent / 2f)
+        }
+        fun composite(bitmap: Bitmap, layer: CompositionLayer, base: Float, mode: PorterDuff.Mode? = null) {
+            val value = config.adjustment(layer)
+            if (!value.enabled) { bitmap.recycle(); return }
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            if (mode != null) paint.xfermode = PorterDuffXfermode(mode)
+            canvas.drawBitmap(bitmap, null, destination(value, base), paint)
+            bitmap.recycle()
+        }
+        config.order.forEach { layer ->
+            when (layer) {
+                CompositionLayer.ICON_BACK -> {
+                    val drawable = decoration?.backs?.firstOrNull()?.drawable ?: return@forEach
+                    val bitmap = createBitmap(size, size)
+                    val old = Rect(drawable.bounds)
+                    try { drawable.setBounds(0, 0, size, size); drawable.draw(Canvas(bitmap)) } finally { drawable.bounds = old }
+                    composite(bitmap, layer, 1.05f)
+                }
+                CompositionLayer.FOREGROUND -> {
+                    val bitmap = createBitmap(size, size)
+                    val old = Rect(source.bounds)
+                    try { source.setBounds(0, 0, size, size); drawDrawableWithoutAdaptiveMask(Canvas(bitmap), source) } finally { source.bounds = old }
+                    composite(bitmap, layer, 0.8f)
+                }
+                CompositionLayer.ICON_MASK -> {
+                    val drawable = decoration?.mask ?: return@forEach
+                    val bitmap = drawableToBitmap(drawable).copy(Bitmap.Config.ARGB_8888, false)
+                    composite(bitmap, layer, 1f, PorterDuff.Mode.DST_OUT)
+                }
+                CompositionLayer.SHAPE_CROP -> {
+                    val path = shape.pathFor(size.toFloat(), customShape) ?: glassPainter.systemMask(AdaptiveIconDrawable(Color.BLACK.toDrawable(), null), size)
+                    val bitmap = createBitmap(size, size)
+                    Canvas(bitmap).drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+                    composite(bitmap, layer, 1f, PorterDuff.Mode.DST_IN)
+                }
+                CompositionLayer.ICON_UPON -> {
+                    val drawable = decoration?.upon ?: return@forEach
+                    val bitmap = createBitmap(size, size)
+                    val old = Rect(drawable.bounds)
+                    try { drawable.setBounds(0, 0, size, size); drawable.draw(Canvas(bitmap)) } finally { drawable.bounds = old }
+                    composite(bitmap, layer, 1f)
+                }
+            }
+        }
+        return if (shadow) withShadow(output) else output.toDrawable(resources)
+    }
+
     private fun drawSource(
         canvas: Canvas,
         source: Drawable,
