@@ -1143,6 +1143,14 @@ class IconRenderer(context: Context) {
                             } finally {
                                 drawable.bounds = oldBounds
                             }
+                        } else {
+                            val oldBounds = Rect(source.bounds)
+                            try {
+                                source.setBounds(0, 0, size, size)
+                                drawDrawableBackgroundWithoutAdaptiveMask(backCanvas, source)
+                            } finally {
+                                source.bounds = oldBounds
+                            }
                         }
                     }
                     composite(bitmap, layer, 1f)
@@ -1691,7 +1699,7 @@ class IconRenderer(context: Context) {
     }
 
     private fun drawShapedForegroundBase(canvas: Canvas, source: Drawable, packScale: Float, hasBack: Boolean) {
-        if (containsAdaptiveIcon(source)) {
+        if (containsAdaptiveIcon(source) || hasExplicitForegroundLayer(source)) {
             val oldBounds = Rect(source.bounds)
             try {
                 source.setBounds(0, 0, iconSizePx, iconSizePx)
@@ -1710,7 +1718,7 @@ class IconRenderer(context: Context) {
         val oldBounds = Rect(source.bounds)
         try {
             source.setBounds(offset, offset, offset + drawnSize, offset + drawnSize)
-            source.draw(canvas)
+            drawDrawableForegroundWithoutAdaptiveMask(canvas, source)
         } finally {
             source.bounds = oldBounds
         }
@@ -1819,15 +1827,22 @@ class IconRenderer(context: Context) {
         }
     }
 
+    private fun hasExplicitForegroundLayer(drawable: Drawable): Boolean =
+        when (drawable) {
+            is LayerDrawable -> (0 until drawable.numberOfLayers).any {
+                drawable.getId(it) == android.R.id.foreground
+            } || (0 until drawable.numberOfLayers).any {
+                hasExplicitForegroundLayer(drawable.getDrawable(it))
+            }
+            is DrawableWrapper -> drawable.drawable?.let(::hasExplicitForegroundLayer) == true
+            else -> false
+        }
+
     private fun drawDrawableForegroundWithoutAdaptiveMask(
         canvas: Canvas,
         drawable: Drawable,
         applyAdaptiveBleed: Boolean = true
     ) {
-        if (!containsAdaptiveIcon(drawable)) {
-            drawable.draw(canvas)
-            return
-        }
         when (drawable) {
             is AdaptiveIconDrawable -> {
                 val bounds = Rect(drawable.bounds)
@@ -1856,7 +1871,16 @@ class IconRenderer(context: Context) {
                 drawDrawableForegroundWithoutAdaptiveMask(canvas, it, applyAdaptiveBleed)
             } ?: drawable.draw(canvas)
             is LayerDrawable -> {
-                for (index in 0 until drawable.numberOfLayers) {
+                val explicit = (0 until drawable.numberOfLayers)
+                    .filter { drawable.getId(it) == android.R.id.foreground }
+                val adaptive = (0 until drawable.numberOfLayers)
+                    .filter { containsAdaptiveIcon(drawable.getDrawable(it)) }
+                val selected = when {
+                    explicit.isNotEmpty() -> explicit
+                    adaptive.isNotEmpty() -> adaptive
+                    else -> (0 until drawable.numberOfLayers).toList()
+                }
+                selected.forEach { index ->
                     drawDrawableForegroundWithoutAdaptiveMask(
                         canvas,
                         drawable.getDrawable(index),
@@ -1865,6 +1889,60 @@ class IconRenderer(context: Context) {
                 }
             }
             else -> drawable.draw(canvas)
+        }
+    }
+
+    private fun drawDrawableBackgroundWithoutAdaptiveMask(
+        canvas: Canvas,
+        drawable: Drawable,
+        applyAdaptiveBleed: Boolean = true
+    ) {
+        when (drawable) {
+            is AdaptiveIconDrawable -> {
+                val bounds = Rect(drawable.bounds)
+                val bleed = if (applyAdaptiveBleed) {
+                    (maxOf(bounds.width(), bounds.height()) *
+                        AdaptiveIconDrawable.getExtraInsetFraction()).roundToInt()
+                } else 0
+                val layerBounds = Rect(
+                    bounds.left - bleed,
+                    bounds.top - bleed,
+                    bounds.right + bleed,
+                    bounds.bottom + bleed
+                )
+                val background = drawable.background
+                val previousBounds = background?.let { Rect(it.bounds) }
+                try {
+                    background?.let {
+                        it.bounds = layerBounds
+                        drawDrawableWithoutAdaptiveMask(canvas, it, applyAdaptiveBleed)
+                    }
+                } finally {
+                    if (background != null && previousBounds != null) background.bounds = previousBounds
+                }
+            }
+            is DrawableWrapper -> drawable.drawable?.let {
+                drawDrawableBackgroundWithoutAdaptiveMask(canvas, it, applyAdaptiveBleed)
+            }
+            is LayerDrawable -> {
+                val explicit = (0 until drawable.numberOfLayers)
+                    .filter { drawable.getId(it) == android.R.id.background }
+                val adaptive = (0 until drawable.numberOfLayers)
+                    .filter { containsAdaptiveIcon(drawable.getDrawable(it)) }
+                val selected = when {
+                    explicit.isNotEmpty() -> explicit
+                    adaptive.isNotEmpty() -> adaptive
+                    else -> emptyList()
+                }
+                selected.forEach { index ->
+                    drawDrawableBackgroundWithoutAdaptiveMask(
+                        canvas,
+                        drawable.getDrawable(index),
+                        applyAdaptiveBleed
+                    )
+                }
+            }
+            else -> Unit
         }
     }
 
