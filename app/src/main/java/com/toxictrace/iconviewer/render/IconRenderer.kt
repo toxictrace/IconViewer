@@ -1187,14 +1187,24 @@ class IconRenderer(context: Context) {
                         }
                         backCanvas.restore()
                     } else {
-                        val packBack = firstBack
-                        if (packBack != null) {
-                            val oldBounds = Rect(packBack.bounds)
+                        val adaptiveBackground = decoration?.adaptiveBackground
+                        if (adaptiveBackground != null) {
+                            val oldBounds = Rect(adaptiveBackground.bounds)
                             try {
-                                packBack.setBounds(0, 0, size, size)
-                                packBack.draw(backCanvas)
+                                adaptiveBackground.setBounds(0, 0, size, size)
+                                adaptiveBackground.draw(backCanvas)
                             } finally {
-                                packBack.bounds = oldBounds
+                                adaptiveBackground.bounds = oldBounds
+                            }
+                        }
+                        val packBack = firstBack
+                        if (packBack != null && packBack.drawable !== adaptiveBackground) {
+                            val oldBounds = Rect(packBack.drawable.bounds)
+                            try {
+                                packBack.drawable.setBounds(0, 0, size, size)
+                                packBack.drawable.draw(backCanvas)
+                            } finally {
+                                packBack.drawable.bounds = oldBounds
                             }
                         }
                     }
