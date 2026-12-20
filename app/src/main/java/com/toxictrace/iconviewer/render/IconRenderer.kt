@@ -1699,7 +1699,7 @@ class IconRenderer(context: Context) {
     }
 
     private fun drawShapedForegroundBase(canvas: Canvas, source: Drawable, packScale: Float, hasBack: Boolean) {
-        if (containsAdaptiveIcon(source) || hasExplicitForegroundLayer(source)) {
+        if (containsAdaptiveIcon(source)) {
             val oldBounds = Rect(source.bounds)
             try {
                 source.setBounds(0, 0, iconSizePx, iconSizePx)
@@ -1827,17 +1827,6 @@ class IconRenderer(context: Context) {
         }
     }
 
-    private fun hasExplicitForegroundLayer(drawable: Drawable): Boolean =
-        when (drawable) {
-            is LayerDrawable -> (0 until drawable.numberOfLayers).any {
-                drawable.getId(it) == android.R.id.foreground
-            } || (0 until drawable.numberOfLayers).any {
-                hasExplicitForegroundLayer(drawable.getDrawable(it))
-            }
-            is DrawableWrapper -> drawable.drawable?.let(::hasExplicitForegroundLayer) == true
-            else -> false
-        }
-
     private fun drawDrawableForegroundWithoutAdaptiveMask(
         canvas: Canvas,
         drawable: Drawable,
@@ -1871,14 +1860,10 @@ class IconRenderer(context: Context) {
                 drawDrawableForegroundWithoutAdaptiveMask(canvas, it, applyAdaptiveBleed)
             } ?: drawable.draw(canvas)
             is LayerDrawable -> {
-                val explicit = (0 until drawable.numberOfLayers)
-                    .filter { drawable.getId(it) == android.R.id.foreground }
                 val adaptive = (0 until drawable.numberOfLayers)
                     .filter { containsAdaptiveIcon(drawable.getDrawable(it)) }
-                val selected = when {
-                    explicit.isNotEmpty() -> explicit
-                    adaptive.isNotEmpty() -> adaptive
-                    else -> (0 until drawable.numberOfLayers).toList()
+                val selected = adaptive.ifEmpty {
+                    (0 until drawable.numberOfLayers).toList()
                 }
                 selected.forEach { index ->
                     drawDrawableForegroundWithoutAdaptiveMask(
