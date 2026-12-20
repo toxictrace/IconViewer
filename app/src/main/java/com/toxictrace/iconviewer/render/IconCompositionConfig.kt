@@ -3,7 +3,7 @@ package com.toxictrace.iconviewer.render
 import org.json.JSONArray
 import org.json.JSONObject
 
-enum class CompositionLayer { ICON_BACK, FOREGROUND, ICON_MASK, ICON_UPON, SHAPE_CROP }
+enum class CompositionLayer { ICON_BACK, BACKGROUND, FOREGROUND, ICON_MASK, ICON_UPON, SHAPE_CROP }
 
 data class LayerAdjustment(val enabled: Boolean = true, val scale: Float = 1f, val offsetX: Float = 0f, val offsetY: Float = 0f)
 
@@ -33,7 +33,9 @@ data class IconCompositionConfig(
     }
     companion object {
         fun defaults() = IconCompositionConfig()
-        private fun defaultAdjustments() = CompositionLayer.entries.associateWith { LayerAdjustment() }
+        private fun defaultAdjustments() = CompositionLayer.entries.associateWith { layer ->
+            LayerAdjustment(enabled = layer != CompositionLayer.BACKGROUND)
+        }
         fun decode(raw: String?): IconCompositionConfig {
             if (raw.isNullOrBlank()) return defaults()
             return runCatching {

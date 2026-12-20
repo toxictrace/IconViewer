@@ -402,6 +402,43 @@ internal fun inspectAdaptiveIcon(source: AdaptiveIconDrawable, resources: Resour
     return AdaptiveLayerResult(previews, report.toString())
 }
 
+internal data class AdaptiveIconLayerBitmaps(val background: Bitmap, val foreground: Bitmap)
+
+internal fun extractAdaptiveIconLayerBitmaps(
+    source: AdaptiveIconDrawable,
+    resources: Resources,
+    targetSize: Int
+): AdaptiveIconLayerBitmaps? {
+    val sourceBackground = source.background ?: return null
+    val sourceForeground = source.foreground ?: return null
+    val parentCopy = drawableCopy(source, resources)
+    val working = parentCopy.drawable as? AdaptiveIconDrawable ?: source
+    val background = working.background ?: sourceBackground
+    val foreground = working.foreground ?: sourceForeground
+    val parentBounds = Rect(working.bounds)
+    val backgroundBounds = Rect(background.bounds)
+    val foregroundBounds = Rect(foreground.bounds)
+    val viewport = Rect(0, 0, targetSize, targetSize)
+    val parentBitmap = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
+    val actualBackgroundBounds: Rect
+    val actualForegroundBounds: Rect
+    try {
+        working.setBounds(viewport)
+        working.draw(Canvas(parentBitmap))
+        actualBackgroundBounds = Rect(background.bounds)
+        actualForegroundBounds = Rect(foreground.bounds)
+    } finally {
+        working.setBounds(parentBounds)
+        background.setBounds(backgroundBounds)
+        foreground.setBounds(foregroundBounds)
+        parentBitmap.recycle()
+    }
+    return AdaptiveIconLayerBitmaps(
+        renderAtBounds(sourceBackground, resources, actualBackgroundBounds, viewport),
+        renderAtBounds(sourceForeground, resources, actualForegroundBounds, viewport)
+    )
+}
+
 private fun renderAtBounds(source: Drawable, resources: Resources, bounds: Rect, viewport: Rect): Bitmap {
     val copy = drawableCopy(source, resources)
     val drawable = copy.drawable

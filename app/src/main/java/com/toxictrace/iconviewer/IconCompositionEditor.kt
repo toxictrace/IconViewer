@@ -210,14 +210,16 @@ private fun LayerEditorCard(
 ) {
     val title = when (layer) {
         CompositionLayer.ICON_BACK -> "IconBack"
+        CompositionLayer.BACKGROUND -> "Background"
         CompositionLayer.FOREGROUND -> "Foreground"
         CompositionLayer.ICON_MASK -> "IconMask"
         CompositionLayer.SHAPE_CROP -> "Обрезка по форме"
         CompositionLayer.ICON_UPON -> "IconUpon"
     }
     val subtitle = when (layer) {
-        CompositionLayer.ICON_BACK -> "Фон иконпака"
-        CompositionLayer.FOREGROUND -> "Изображение приложения"
+        CompositionLayer.ICON_BACK -> "Фоновый ресурс иконпака"
+        CompositionLayer.BACKGROUND -> "Фоновый слой приложения"
+        CompositionLayer.FOREGROUND -> "Передний слой приложения"
         CompositionLayer.ICON_MASK -> "Маска иконпака"
         CompositionLayer.SHAPE_CROP -> "Выбранная форма"
         CompositionLayer.ICON_UPON -> "Верхний слой иконпака"

@@ -16,6 +16,7 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.DrawableWrapper
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.LayerDrawable
+import com.toxictrace.iconviewer.extractAdaptiveIconLayerBitmaps
 import java.util.IdentityHashMap
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.get
@@ -1017,11 +1018,16 @@ class IconRenderer(context: Context) {
                 source.bounds = oldBounds
             }
         } else null
+        val adaptiveLayers = (source as? AdaptiveIconDrawable)?.let {
+            extractAdaptiveIconLayerBitmaps(it, resources, size)
+        }
         val plateColor = sourceBitmap?.let(::legacyPlateColor) ?: Color.TRANSPARENT
         val packScale = decoration?.scale?.takeIf { it > 0f } ?: 1f
         val circleFraction = minOf(PACK_CIRCLE_CONTENT, packScale.coerceIn(0.05f, 1f),
             largestInscribedCircleFraction(shapePath, size))
-        val foregroundBitmap = sourceBitmap?.let { sourceArt ->
+        val foregroundBitmap = if (adaptiveLayers != null) {
+            adaptiveLayers.foreground.copy(Bitmap.Config.ARGB_8888, false)
+        } else sourceBitmap?.let { sourceArt ->
             createBitmap(size, size).also { bitmap ->
                 val circle = Path().apply {
                     addCircle(size / 2f, size / 2f, size * circleFraction / 2f, Path.Direction.CW)
@@ -1040,6 +1046,11 @@ class IconRenderer(context: Context) {
 
         config.order.forEach { layer ->
             when (layer) {
+                CompositionLayer.BACKGROUND -> {
+                    val bitmap = adaptiveLayers?.background?.copy(Bitmap.Config.ARGB_8888, false)
+                        ?: createBitmap(size, size)
+                    composite(bitmap, layer, 1f)
+                }
                 CompositionLayer.ICON_BACK -> {
                     val bitmap = createBitmap(size, size)
                     val backCanvas = Canvas(bitmap)
@@ -1136,6 +1147,8 @@ class IconRenderer(context: Context) {
         finalShape.recycle()
         sourceBitmap?.recycle()
         foregroundBitmap?.recycle()
+        adaptiveLayers?.background?.recycle()
+        adaptiveLayers?.foreground?.recycle()
         return if (shadow) withShadow(output, shapePath) else output.toDrawable(resources)
     }
     private fun drawSource(

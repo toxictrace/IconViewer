@@ -125,6 +125,7 @@ private fun IconViewer() {
     var showSettings by remember { mutableStateOf(false) }
     var showCompositionEditor by remember { mutableStateOf(false) }
     var editorPreview by remember { mutableStateOf<Bitmap?>(null) }
+    var editorLayerPreviews by remember { mutableStateOf<Map<CompositionLayer, Bitmap>>(emptyMap()) }
     val compositionPrefs = remember { context.getSharedPreferences("icon_composition", Context.MODE_PRIVATE) }
     val compositionKey = selected?.let { "${it.packageName}/${it.className}" } ?: ""
     var compositionConfig by remember(compositionKey) {
@@ -156,15 +157,29 @@ private fun IconViewer() {
         val app = selected
         if (!showCompositionEditor || app == null) {
             editorPreview = null
+            editorLayerPreviews = emptyMap()
         } else {
             val rendered = withContext(Dispatchers.Default) {
                 runCatching {
                     val repository = selectedPack?.let { pack -> com.toxictrace.iconviewer.render.IconPackRepository(context).also { it.load(pack.packageName) } }
                     val decoration = repository?.decoration(app.packageName + "/" + app.className)
                     val themedIcon = repository?.themedIcon(app.packageName, app.className)
+                    val source = themedIcon ?: app.sourceDrawable()
                     val engine = IconRenderer(context).apply { reshapeLegacy = reshape; this.glass = glass; this.shadow = shadow }
+                    val layerPreviews = linkedMapOf<CompositionLayer, Bitmap>()
+                    if (source is AdaptiveIconDrawable) {
+                        extractAdaptiveIconLayerBitmaps(source, context.resources, engine.iconSizePx)?.let { layers ->
+                            layerPreviews[CompositionLayer.BACKGROUND] = layers.background
+                            layerPreviews[CompositionLayer.FOREGROUND] = layers.foreground
+                        }
+                    }
+                    decoration?.backs?.firstOrNull()?.drawable?.let {
+                        layerPreviews[CompositionLayer.ICON_BACK] = drawableBitmap(it)
+                    }
+                    decoration?.mask?.let { layerPreviews[CompositionLayer.ICON_MASK] = drawableBitmap(it) }
+                    decoration?.upon?.let { layerPreviews[CompositionLayer.ICON_UPON] = drawableBitmap(it) }
                     val output = engine.renderComposition(
-                        themedIcon ?: app.sourceDrawable(),
+                        source,
                         if (themedIcon != null) null else decoration,
                         shape,
                         custom,
@@ -172,10 +187,11 @@ private fun IconViewer() {
                         isThemedIcon = themedIcon != null,
                         packSelected = repository != null
                     )
-                    IconRenderer.bitmapOf(output) ?: drawableBitmap(output)
+                    (IconRenderer.bitmapOf(output) ?: drawableBitmap(output)) to layerPreviews
                 }
             }
-            editorPreview = rendered.getOrNull()
+            editorPreview = rendered.getOrNull()?.first
+            editorLayerPreviews = rendered.getOrNull()?.second.orEmpty()
         }
     }
     LaunchedEffect(allMode, apps, selectedPack?.packageName, shape, reshape, glass, shadow, custom, compositionRevision) {
@@ -547,6 +563,7 @@ private fun IconViewer() {
                 appLabel = selected!!.label,
                 config = compositionConfig,
                 preview = editorPreview,
+                layerPreviews = editorLayerPreviews,
                 onChange = { compositionConfig = it },
                 onSaveForApp = {
                     compositionPrefs.edit()
