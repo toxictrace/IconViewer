@@ -35,13 +35,19 @@ fun IconCompositionEditor(
                 }
                 TextButton(onClick = onClose) { Text("Закрыть") }
             }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                    Box(Modifier.fillMaxWidth().height(210.dp), contentAlignment = Alignment.Center) {
-                        if (preview != null) Image(preview.asImageBitmap(), "Предпросмотр собранной иконки", Modifier.size(160.dp))
-                        else CircularProgressIndicator()
-                    }
+            Card(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                Box(Modifier.fillMaxWidth().height(210.dp), contentAlignment = Alignment.Center) {
+                    if (preview != null) Image(preview.asImageBitmap(), "Предпросмотр собранной иконки", Modifier.size(160.dp))
+                    else CircularProgressIndicator()
                 }
+            }
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Text("Порядок операций", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text("Порядок сверху вниз задаёт реальную последовательность композиции.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 config.order.forEachIndexed { index, layer ->
