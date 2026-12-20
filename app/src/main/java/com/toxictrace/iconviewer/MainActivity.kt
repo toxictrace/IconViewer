@@ -119,6 +119,7 @@ private fun IconViewer() {
     var compositionConfig by remember(compositionKey) {
         mutableStateOf(IconCompositionConfig.decode(compositionPrefs.getString("app:$compositionKey", compositionPrefs.getString("all", null))))
     }
+    var compositionRevision by remember { mutableStateOf(0) }
     var showReportDialog by remember { mutableStateOf(false) }
     var selectedReportSections by remember { mutableStateOf<Set<Int>>(emptySet()) }
     val custom = remember(radii, cuts) { CustomShapeSpec(radii, cuts).sanitized() }
@@ -146,7 +147,7 @@ private fun IconViewer() {
             editorPreview = rendered.getOrNull()
         }
     }
-    LaunchedEffect(allMode, apps, selectedPack?.packageName, shape, reshape, glass, shadow, custom) {
+    LaunchedEffect(allMode, apps, selectedPack?.packageName, shape, reshape, glass, shadow, custom, compositionRevision) {
         if (!allMode || apps.isEmpty()) { allPreviews = emptyList(); allLoading = false }
         else {
             allLoading = true
@@ -161,7 +162,18 @@ private fun IconViewer() {
                             val source = app.sourceDrawable()
                             val themedIcon = repository?.themedIcon(app.packageName, app.className)
                             val decoration = repository?.decoration(app.packageName + "/" + app.className)
-                            val output = when {
+                            val savedComposition = compositionPrefs.getString("app:${app.packageName}/${app.className}", null)
+                                ?.let { IconCompositionConfig.decode(it) }
+                                ?: compositionPrefs.getString("all", null)?.let { IconCompositionConfig.decode(it) }
+                            val output = if (savedComposition != null) {
+                                renderer.renderComposition(
+                                    themedIcon ?: source,
+                                    if (themedIcon != null) null else decoration,
+                                    shape,
+                                    custom,
+                                    savedComposition
+                                )
+                            } else when {
                                 repository == null -> if (glass == IconGlass.OFF) {
                                     renderer.renderSystemVariant(source, shape, custom)
                                 } else {
@@ -461,8 +473,14 @@ private fun IconViewer() {
                 config = compositionConfig,
                 preview = editorPreview,
                 onChange = { compositionConfig = it },
-                onSaveForApp = { compositionPrefs.edit().putString("app:$compositionKey", compositionConfig.encode()).apply() },
-                onApplyToAll = { compositionPrefs.edit().putString("all", compositionConfig.encode()).apply() },
+                onSaveForApp = {
+                    compositionPrefs.edit().putString("app:$compositionKey", compositionConfig.encode()).apply()
+                    compositionRevision++
+                },
+                onApplyToAll = {
+                    compositionPrefs.edit().putString("all", compositionConfig.encode()).apply()
+                    compositionRevision++
+                },
                 onReset = { compositionConfig = IconCompositionConfig.defaults() },
                 onClose = { showCompositionEditor = false }
             )

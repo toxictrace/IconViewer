@@ -981,7 +981,14 @@ class IconRenderer(context: Context) {
                 CompositionLayer.FOREGROUND -> {
                     val bitmap = createBitmap(size, size)
                     val old = Rect(source.bounds)
-                    try { drawMappedPackForeground(Canvas(bitmap), source) } finally { source.bounds = old }
+                    try {
+                        drawShapedBase(
+                            Canvas(bitmap),
+                            source,
+                            decoration?.scale?.takeIf { it > 0f } ?: 1f,
+                            hasBack = decoration?.backs?.firstOrNull()?.drawable != null
+                        )
+                    } finally { source.bounds = old }
                     composite(bitmap, layer, 1f)
                 }
                 CompositionLayer.ICON_MASK -> {
