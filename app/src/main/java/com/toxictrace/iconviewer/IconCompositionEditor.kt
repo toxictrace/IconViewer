@@ -38,12 +38,13 @@ fun IconCompositionEditor(
     config: IconCompositionConfig,
     preview: Bitmap?,
     onChange: (IconCompositionConfig) -> Unit,
-    onSaveForApp: () -> Unit,
-    onApplyToAll: () -> Unit,
+    onSaveForApp: () -> Boolean,
+    onApplyToAll: () -> Boolean,
     onReset: () -> Unit,
     onClose: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    var actionMessage by remember { mutableStateOf<String?>(null) }
     var draggingLayer by remember { mutableStateOf<CompositionLayer?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
     val density = LocalDensity.current
@@ -146,27 +147,44 @@ fun IconCompositionEditor(
             }
 
             Surface(tonalElevation = 3.dp) {
-                Row(
+                Column(
                     Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    OutlinedButton(
-                        onClick = onSaveForApp,
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
-                    ) {
-                        Icon(Icons.Filled.Save, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Для приложения")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                actionMessage = if (onSaveForApp()) "Композиция сохранена для иконки"
+                                    else "Не удалось сохранить композицию"
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+                        ) {
+                            Icon(Icons.Filled.Save, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Для иконки")
+                        }
+                        Button(
+                            onClick = {
+                                actionMessage = if (onApplyToAll()) "Композиция применена ко всем иконкам"
+                                    else "Не удалось сохранить композицию"
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+                        ) {
+                            Icon(Icons.Filled.DoneAll, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Для всех")
+                        }
                     }
-                    Button(
-                        onClick = onApplyToAll,
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
-                    ) {
-                        Icon(Icons.Filled.DoneAll, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Для всех")
+                    actionMessage?.let {
+                        Text(
+                            it,
+                            modifier = Modifier.fillMaxWidth(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (it.startsWith("Не удалось")) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
             }
