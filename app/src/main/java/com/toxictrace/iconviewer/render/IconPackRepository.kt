@@ -439,6 +439,12 @@ class IconPackRepository(private val context: Context) {
     private fun extractNamedLayers(resources: Resources, drawableId: Int): ExtractedDrawableLayers? {
         val root = decode(resources, drawableId) ?: return null
 
+        fun resourceEntryName(id: Int): String? {
+            if (id == 0) return null
+            return runCatching { resources.getResourceEntryName(id) }.getOrNull()
+                ?: runCatching { context.resources.getResourceEntryName(id) }.getOrNull()
+        }
+
         fun visit(drawable: Drawable, depth: Int): ExtractedDrawableLayers {
             if (depth > 8) return ExtractedDrawableLayers()
             return when (drawable) {
@@ -455,28 +461,25 @@ class IconPackRepository(private val context: Context) {
                 is android.graphics.drawable.LayerDrawable -> {
                     var result = ExtractedDrawableLayers()
                     for (index in 0 until drawable.numberOfLayers) {
-                        val id = drawable.getId(index)
-                        val name = if (id != 0) {
-                            runCatching { resources.getResourceEntryName(id) }.getOrNull()
-                        } else null
+                        val name = resourceEntryName(drawable.getId(index))?.lowercase()
                         val child = drawable.getDrawable(index)
                         val nested = visit(child, depth + 1)
-                        result = when (name?.lowercase()) {
-                            "foreground", "icon_foreground" -> result.copy(foreground = child)
-                            "background", "adaptive_background" -> result.copy(adaptiveBackground = child)
-                            "monochrome", "icon_monochrome" -> result.copy(monochrome = child)
-                            "iconback", "icon_back" -> result.copy(iconBack = child)
-                            "iconmask", "icon_mask" -> result.copy(iconMask = child)
-                            "iconupon", "icon_upon", "overlay" -> result.copy(iconUpon = child)
+                        val named = when (name) {
+                            "foreground", "icon_foreground" -> result.copy(foreground = result.foreground ?: child)
+                            "background", "adaptive_background" -> result.copy(adaptiveBackground = result.adaptiveBackground ?: child)
+                            "monochrome", "icon_monochrome" -> result.copy(monochrome = result.monochrome ?: child)
+                            "iconback", "icon_back" -> result.copy(iconBack = result.iconBack ?: child)
+                            "iconmask", "icon_mask" -> result.copy(iconMask = result.iconMask ?: child)
+                            "iconupon", "icon_upon", "overlay" -> result.copy(iconUpon = result.iconUpon ?: child)
                             else -> result
                         }
-                        result = result.copy(
-                            foreground = result.foreground ?: nested.foreground,
-                            adaptiveBackground = result.adaptiveBackground ?: nested.adaptiveBackground,
-                            monochrome = result.monochrome ?: nested.monochrome,
-                            iconBack = result.iconBack ?: nested.iconBack,
-                            iconMask = result.iconMask ?: nested.iconMask,
-                            iconUpon = result.iconUpon ?: nested.iconUpon
+                        result = named.copy(
+                            foreground = named.foreground ?: nested.foreground,
+                            adaptiveBackground = named.adaptiveBackground ?: nested.adaptiveBackground,
+                            monochrome = named.monochrome ?: nested.monochrome,
+                            iconBack = named.iconBack ?: nested.iconBack,
+                            iconMask = named.iconMask ?: nested.iconMask,
+                            iconUpon = named.iconUpon ?: nested.iconUpon
                         )
                     }
                     result
