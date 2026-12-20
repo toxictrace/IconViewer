@@ -156,8 +156,8 @@ private fun IconViewer() {
                             val themed = repository?.themedIcon(app.packageName, app.className)
                             val output = when {
                                 repository == null -> renderer.render(source, null, shape, custom, glass, composition = appComposition)
-                                themed != null -> renderer.render(source, repository.decoration(app.packageName + "/" + app.className), shape, custom, glass, preservePackIcon = true, composition = globalComposition)
-                                else -> renderer.renderPackIcon(source, repository.decoration(app.packageName + "/" + app.className), shape, custom, glass, composition = globalComposition)
+                                themed != null -> renderer.render(source, repository.decoration(app.packageName + "/" + app.className), shape, custom, glass, preservePackIcon = true, composition = appComposition)
+                                else -> renderer.renderPackIcon(source, repository.decoration(app.packageName + "/" + app.className), shape, custom, glass, composition = appComposition)
                             }
                             IconRenderer.bitmapOf(output) ?: drawableBitmap(output)
                         }.getOrElse { drawableBitmap(pm.getApplicationIcon(app.info)) }
