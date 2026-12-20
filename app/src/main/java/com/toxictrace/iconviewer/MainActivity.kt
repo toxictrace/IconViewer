@@ -215,8 +215,8 @@ private fun IconViewer() {
                     val renderer = IconRenderer(context).apply { reshapeLegacy = reshape; this.glass = glass; this.shadow = shadow }
                     apps.map { app ->
                         val bitmap = runCatching {
-                            val source = app.sourceDrawable()
                             val themedIcon = repository?.themedIcon(app.packageName, app.className)
+                            val source = themedIcon ?: app.sourceDrawable()
                             val decoration = repository?.decoration(app.packageName + "/" + app.className)
                             val savedComposition = compositionPrefs.getString("app:${app.packageName}/${app.className}", null)
                                 ?.let { IconCompositionConfig.decode(it) }
@@ -666,8 +666,8 @@ private fun inspect(
             this.glass = glass
             this.shadow = shadow
         }
-        val source = app.sourceDrawable()
         val themedIcon = packRepository?.themedIcon(app.packageName, app.className)
+        val source = themedIcon ?: app.sourceDrawable()
         val decoration = packRepository?.decoration(packComponent)
         val output = engine.renderComposition(
             source,
@@ -713,7 +713,7 @@ private fun inspect(
                 this.shadow = shadow
             }
             val output = engine.renderComposition(
-                app.sourceDrawable(),
+                packIcon ?: app.sourceDrawable(),
                 packDecoration,
                 form,
                 custom,
@@ -723,7 +723,7 @@ private fun inspect(
             )
             output.let {
                 val note = if (packIcon != null) {
-                    "Системный foreground 80% поверх iconback из appfilter.xml"
+                    "Иконка из appfilter.xml поверх iconback из appfilter.xml"
                 } else {
                     "Системная иконка кругом поверх iconback"
                 }

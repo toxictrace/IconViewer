@@ -1054,7 +1054,10 @@ class IconRenderer(context: Context) {
 
         // Reuse generated-pack composition only when a mapped icon has no source IconBack.
         // Existing source backgrounds keep their original layer extraction path.
-        val synthesizeMissingBack = !generatedPack && !containsDrawableBackground(source)
+        val hasDeclaredPackBack = !decoration?.backs.isNullOrEmpty()
+        val synthesizeMissingBack = !generatedPack &&
+            !hasDeclaredPackBack &&
+            !containsDrawableBackground(source)
         val useGeneratedComposition = generatedPack || synthesizeMissingBack
         val sourceBitmap = if (useGeneratedComposition) createBitmap(size, size).also { bitmap ->
             val oldBounds = Rect(source.bounds)
@@ -1172,12 +1175,23 @@ class IconRenderer(context: Context) {
                         }
                         backCanvas.restore()
                     } else {
-                        val oldBounds = Rect(source.bounds)
-                        try {
-                            source.setBounds(0, 0, size, size)
-                            drawDrawableBackgroundWithoutAdaptiveMask(backCanvas, source)
-                        } finally {
-                            source.bounds = oldBounds
+                        val packBack = firstBack
+                        if (packBack != null) {
+                            val oldBounds = Rect(packBack.bounds)
+                            try {
+                                packBack.setBounds(0, 0, size, size)
+                                packBack.draw(backCanvas)
+                            } finally {
+                                packBack.bounds = oldBounds
+                            }
+                        } else {
+                            val oldBounds = Rect(source.bounds)
+                            try {
+                                source.setBounds(0, 0, size, size)
+                                drawDrawableBackgroundWithoutAdaptiveMask(backCanvas, source)
+                            } finally {
+                                source.bounds = oldBounds
+                            }
                         }
                     }
                     composite(bitmap, layer, 1f)
