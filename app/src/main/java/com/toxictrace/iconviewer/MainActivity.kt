@@ -170,25 +170,16 @@ private fun IconViewer() {
                         android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
                     } else app.sourceDrawable()
                     val engine = IconRenderer(context).apply { reshapeLegacy = reshape; this.glass = glass; this.shadow = shadow }
-                    val output = engine.renderComposition(
-                        source,
-                        decoration,
-                        shape,
-                        custom,
-                        compositionConfig,
-                        isThemedIcon = packLayers?.hasMappedIcon == true,
-                        packSelected = repository != null
-                    )
-                    val layerBitmaps = if (themedIcon != null) {
-                        engine.renderEditorLayers(
-                            source,
-                            decoration,
-                            shape,
-                            custom,
-                            compositionConfig,
-                            isThemedIcon = true,
-                            packSelected = true
+                    val output = if (packLayers != null) {
+                        engine.renderComposition(packLayers, shape, custom, compositionConfig)
+                    } else {
+                        engine.renderComposition(
+                            source, decoration, shape, custom, compositionConfig,
+                            isThemedIcon = false, packSelected = repository != null
                         )
+                    }
+                    val layerBitmaps = if (packLayers?.hasMappedIcon == true) {
+                        engine.renderEditorLayers(packLayers, shape, custom, compositionConfig)
                     } else {
                         emptyMap()
                     }
@@ -678,15 +669,14 @@ private fun inspect(
                         android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
                     } else app.sourceDrawable()
         val decoration = packLayers?.decoration
-        val output = engine.renderComposition(
-            source,
-            decoration,
-            shape,
-            custom,
-            compositionConfig,
-            isThemedIcon = packLayers?.hasMappedIcon == true,
-            packSelected = packRepository != null
-        )
+        val output = if (packLayers != null) {
+            engine.renderComposition(packLayers, shape, custom, compositionConfig)
+        } else {
+            engine.renderComposition(
+                source, decoration, shape, custom, compositionConfig,
+                isThemedIcon = false, packSelected = packRepository != null
+            )
+        }
         return IconRenderer.bitmapOf(output) ?: drawableBitmap(output)
     }
     val shapes = iconShapes.map { Preview(it.name, "Форма маски", render(it, selectedLegacy, selectedGlass)) }
@@ -722,17 +712,14 @@ private fun inspect(
                 this.glass = selectedGlass
                 this.shadow = shadow
             }
-            val output = engine.renderComposition(
-                packIcon ?: if (packLayers?.hasMappedIcon == true) {
-                    android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
-                } else app.sourceDrawable(),
-                packDecoration,
-                form,
-                custom,
-                compositionConfig,
-                isThemedIcon = packLayers?.hasMappedIcon == true,
-                packSelected = true
-            )
+            val output = if (packLayers != null) {
+                engine.renderComposition(packLayers, form, custom, compositionConfig)
+            } else {
+                engine.renderComposition(
+                    app.sourceDrawable(), packDecoration, form, custom, compositionConfig,
+                    isThemedIcon = false, packSelected = true
+                )
+            }
             output.let {
                 val note = if (packIcon != null) {
                     "Иконка из appfilter.xml поверх iconback из appfilter.xml"
