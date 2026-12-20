@@ -18,8 +18,10 @@ import android.content.pm.PackageManager
 import android.os.Process
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -36,6 +38,9 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.input.pointer.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -46,6 +51,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -128,6 +134,18 @@ private fun IconViewer() {
     var showReportDialog by remember { mutableStateOf(false) }
     var selectedReportSections by remember { mutableStateOf<Set<Int>>(emptySet()) }
     val custom = remember(radii, cuts) { CustomShapeSpec(radii, cuts).sanitized() }
+    val canNavigateBack = showCompositionEditor || showSettings || showReportDialog || selected != null
+    val navigateBack: () -> Unit = {
+        when {
+            showCompositionEditor -> showCompositionEditor = false
+            showSettings -> showSettings = false
+            showReportDialog -> showReportDialog = false
+            selected != null -> selected = null
+        }
+    }
+    val currentNavigateBack by rememberUpdatedState(navigateBack)
+    BackHandler(enabled = canNavigateBack, onBack = navigateBack)
+
 
     LaunchedEffect(Unit) {
         val loaded = withContext(Dispatchers.IO) { loadApps(context) to com.toxictrace.iconviewer.render.IconPackRepository(context).availablePacks() }
@@ -236,7 +254,35 @@ private fun IconViewer() {
         }
     }
 
-    Scaffold(topBar = {
+    Scaffold(
+        modifier = Modifier.pointerInput(canNavigateBack) {
+            val edgeWidth = 28.dp.toPx()
+            val triggerDistance = 72.dp.toPx()
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                if (canNavigateBack && down.position.x <= edgeWidth) {
+                    var horizontal = 0f
+                    var vertical = 0f
+                    var finished = false
+                    while (!finished) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull() ?: break
+                        if (!change.pressed) break
+                        val delta = change.positionChange()
+                        horizontal += delta.x
+                        vertical += delta.y
+                        if (horizontal >= triggerDistance && horizontal > abs(vertical) * 1.4f) {
+                            change.consume()
+                            currentNavigateBack()
+                            finished = true
+                        } else if (abs(vertical) >= triggerDistance || horizontal <= -triggerDistance) {
+                            finished = true
+                        }
+                    }
+                }
+            }
+        },
+        topBar = {
         TopAppBar(
             title = {
                 Column {
@@ -250,7 +296,7 @@ private fun IconViewer() {
             },
             navigationIcon = {
                 if (selected != null) {
-                    IconButton(onClick = { selected = null }) {
+                    IconButton(onClick = navigateBack) {
                         Icon(Icons.Filled.ArrowBack, contentDescription = "Назад")
                     }
                 }
