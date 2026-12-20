@@ -1062,7 +1062,7 @@ class IconRenderer(context: Context) {
                                 val coverScale = maxOf(1f, iconBackCoverScale(backBitmap, shapePath, size)) * 1.05f
                                 val drawnSize = size * coverScale
                                 val offset = (size - drawnSize) / 2f
-                                val tintedBack = tintIconBack(backBitmap, entry.color ?: plateColor)
+                                val tintedBack = tintIconBack(backBitmap, plateColor)
                                 backCanvas.drawBitmap(tintedBack, null,
                                     RectF(offset, offset, offset + drawnSize, offset + drawnSize),
                                     Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
