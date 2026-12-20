@@ -434,24 +434,55 @@ class IconPackRepository(private val context: Context) {
         val iconUpon: Drawable? = null
     )
 
-    // Extracts only layers explicitly exposed by Android drawable structures.
-    // LayerDrawable children are classified by their resource IDs, never by position.
+    // Extracts only explicitly identified layers from drawable objects and their XML resource graph.
+    // A layer's position is never used to infer its meaning.
     private fun extractNamedLayers(resources: Resources, drawableId: Int): ExtractedDrawableLayers? {
-        val root = decode(resources, drawableId) ?: return null
+        val visited = HashSet<Int>()
 
-        fun resourceEntryName(id: Int): String? {
-            if (id == 0) return null
-            return runCatching { resources.getResourceEntryName(id) }.getOrNull()
-                ?: runCatching { context.resources.getResourceEntryName(id) }.getOrNull()
+        fun resourceEntryName(id: Int): String? =
+            if (id == 0) null else runCatching { resources.getResourceEntryName(id) }.getOrNull()
+
+        fun role(name: String?): String? = when (name?.lowercase()?.replace('-', '_')) {
+            "foreground", "icon_foreground" -> "foreground"
+            "background", "adaptive_background" -> "adaptiveBackground"
+            "monochrome", "icon_monochrome" -> "monochrome"
+            "iconback", "icon_back" -> "iconBack"
+            "iconmask", "icon_mask" -> "iconMask"
+            "iconupon", "icon_upon", "overlay" -> "iconUpon"
+            else -> null
         }
 
-        fun visit(drawable: Drawable, depth: Int): ExtractedDrawableLayers {
-            if (depth > 8) return ExtractedDrawableLayers()
+        fun assign(
+            current: ExtractedDrawableLayers,
+            layerRole: String?,
+            drawable: Drawable
+        ): ExtractedDrawableLayers = when (layerRole) {
+            "foreground" -> current.copy(foreground = current.foreground ?: drawable)
+            "adaptiveBackground" -> current.copy(adaptiveBackground = current.adaptiveBackground ?: drawable)
+            "monochrome" -> current.copy(monochrome = current.monochrome ?: drawable)
+            "iconBack" -> current.copy(iconBack = current.iconBack ?: drawable)
+            "iconMask" -> current.copy(iconMask = current.iconMask ?: drawable)
+            "iconUpon" -> current.copy(iconUpon = current.iconUpon ?: drawable)
+            else -> current
+        }
+
+        fun merge(
+            first: ExtractedDrawableLayers,
+            second: ExtractedDrawableLayers
+        ) = ExtractedDrawableLayers(
+            foreground = first.foreground ?: second.foreground,
+            adaptiveBackground = first.adaptiveBackground ?: second.adaptiveBackground,
+            monochrome = first.monochrome ?: second.monochrome,
+            iconBack = first.iconBack ?: second.iconBack,
+            iconMask = first.iconMask ?: second.iconMask,
+            iconUpon = first.iconUpon ?: second.iconUpon
+        )
+
+        fun visitDrawable(drawable: Drawable, depth: Int): ExtractedDrawableLayers {
+            if (depth > 16) return ExtractedDrawableLayers()
             return when (drawable) {
                 is android.graphics.drawable.AdaptiveIconDrawable -> {
-                    val monochrome = if (android.os.Build.VERSION.SDK_INT >= 33) {
-                        drawable.monochrome
-                    } else null
+                    val monochrome = if (android.os.Build.VERSION.SDK_INT >= 33) drawable.monochrome else null
                     ExtractedDrawableLayers(
                         foreground = drawable.foreground,
                         adaptiveBackground = drawable.background,
@@ -461,36 +492,73 @@ class IconPackRepository(private val context: Context) {
                 is android.graphics.drawable.LayerDrawable -> {
                     var result = ExtractedDrawableLayers()
                     for (index in 0 until drawable.numberOfLayers) {
-                        val name = resourceEntryName(drawable.getId(index))?.lowercase()
                         val child = drawable.getDrawable(index)
-                        val nested = visit(child, depth + 1)
-                        val named = when (name) {
-                            "foreground", "icon_foreground" -> result.copy(foreground = result.foreground ?: child)
-                            "background", "adaptive_background" -> result.copy(adaptiveBackground = result.adaptiveBackground ?: child)
-                            "monochrome", "icon_monochrome" -> result.copy(monochrome = result.monochrome ?: child)
-                            "iconback", "icon_back" -> result.copy(iconBack = result.iconBack ?: child)
-                            "iconmask", "icon_mask" -> result.copy(iconMask = result.iconMask ?: child)
-                            "iconupon", "icon_upon", "overlay" -> result.copy(iconUpon = result.iconUpon ?: child)
-                            else -> result
-                        }
-                        result = named.copy(
-                            foreground = named.foreground ?: nested.foreground,
-                            adaptiveBackground = named.adaptiveBackground ?: nested.adaptiveBackground,
-                            monochrome = named.monochrome ?: nested.monochrome,
-                            iconBack = named.iconBack ?: nested.iconBack,
-                            iconMask = named.iconMask ?: nested.iconMask,
-                            iconUpon = named.iconUpon ?: nested.iconUpon
-                        )
+                        val childRole = role(resourceEntryName(drawable.getId(index)))
+                        result = assign(result, childRole, child)
+                        result = merge(result, visitDrawable(child, depth + 1))
                     }
                     result
                 }
                 is android.graphics.drawable.DrawableWrapper ->
-                    drawable.drawable?.let { visit(it, depth + 1) } ?: ExtractedDrawableLayers()
+                    drawable.drawable?.let { visitDrawable(it, depth + 1) } ?: ExtractedDrawableLayers()
                 else -> ExtractedDrawableLayers()
             }
         }
 
-        return visit(root, 0)
+        fun visitResource(id: Int, inheritedRole: String?, depth: Int): ExtractedDrawableLayers {
+            if (id == 0 || depth > 16 || !visited.add(id)) return ExtractedDrawableLayers()
+            val drawable = decode(resources, id) ?: return ExtractedDrawableLayers()
+            var result = visitDrawable(drawable, depth)
+            if (inheritedRole != null) result = assign(result, inheritedRole, drawable)
+
+            val xml = runCatching {
+                val value = TypedValue()
+                resources.getValue(id, value, true)
+                value.string?.toString()?.endsWith(".xml") == true
+            }.getOrDefault(false)
+            if (!xml) return result
+
+            runCatching {
+                resources.getXml(id).use { parser ->
+                    while (parser.next() != XmlPullParser.END_DOCUMENT) {
+                        if (parser.eventType != XmlPullParser.START_TAG) continue
+                        val tagRole = role(parser.name)
+                        var itemRole: String? = tagRole
+                        var referencedId = 0
+                        var referenceRole: String? = null
+
+                        for (index in 0 until parser.attributeCount) {
+                            val attributeName = parser.getAttributeName(index)
+                            val attributeId = parser.getAttributeResourceValue(index, 0)
+                            when (attributeName) {
+                                "id" -> itemRole = role(resourceEntryName(attributeId)) ?: itemRole
+                                "drawable", "src", "foreground", "background", "monochrome" -> {
+                                    if (attributeId != 0) {
+                                        referencedId = attributeId
+                                        referenceRole = role(attributeName) ?: itemRole
+                                            ?: role(resourceEntryName(attributeId))
+                                    }
+                                }
+                            }
+                        }
+
+                        if (referencedId != 0) {
+                            val child = decode(resources, referencedId)
+                            if (child != null && referenceRole != null) {
+                                result = assign(result, referenceRole, child)
+                            }
+                            result = merge(
+                                result,
+                                visitResource(referencedId, referenceRole, depth + 1)
+                            )
+                        }
+                    }
+                }
+            }
+            return result
+        }
+
+        return visitResource(drawableId, null, 0)
     }
 
     fun hasCalendar(packageName: String, className: String): Boolean =
