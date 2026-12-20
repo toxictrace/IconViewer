@@ -10,7 +10,10 @@ import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.DrawableWrapper
+import android.graphics.drawable.LayerDrawable
 import kotlin.math.roundToInt
 import android.util.DisplayMetrics
 import android.util.TypedValue
@@ -371,8 +374,28 @@ class IconPackRepository(private val context: Context) {
         val resources = packResources ?: return null
         val drawableName = drawableFor(componentMap, packageFallback, packageName, className)
             ?: return null
-        return drawableByName(drawableName, resources)
+        val mappedDrawable = drawableByName(drawableName, resources) ?: return null
+        return foregroundLayer(mappedDrawable, resources)
     }
+
+    // Return only a layer explicitly identified as the foreground by the
+    // pack's drawable structure. A complete drawable is never treated as
+    // foreground, and layer order is never used to guess its role.
+    private fun foregroundLayer(drawable: Drawable, resources: Resources): Drawable? =
+        when (drawable) {
+            is AdaptiveIconDrawable -> drawable.foreground
+            is DrawableWrapper -> drawable.drawable?.let { foregroundLayer(it, resources) }
+            is LayerDrawable -> {
+                (0 until drawable.numberOfLayers).firstNotNullOfOrNull { index ->
+                    val layerId = drawable.getId(index)
+                    val layerName = if (layerId == 0) null else {
+                        runCatching { resources.getResourceEntryName(layerId) }.getOrNull()
+                    }
+                    if (layerName == "foreground") drawable.getDrawable(index) else null
+                }?.let { foregroundLayer(it, resources) }
+            }
+            else -> null
+        }
 
     fun hasCalendar(packageName: String, className: String): Boolean =
         calendarMap.containsKey("$packageName/$className")
