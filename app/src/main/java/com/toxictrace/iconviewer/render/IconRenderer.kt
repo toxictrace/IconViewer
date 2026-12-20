@@ -1063,11 +1063,11 @@ class IconRenderer(context: Context) {
                     RectF(inset, inset, size - inset, size - inset),
                     Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
                 )
-                if (glass != IconGlass.OFF) {
+                if (glass != IconGlass.OFF && !usesSystemPackBack) {
                     glassPainter.drawPane(foregroundCanvas, glass, plateColor, size, size)
                 }
                 foregroundCanvas.restore()
-                if (glass != IconGlass.OFF) {
+                if (glass != IconGlass.OFF && !usesSystemPackBack) {
                     glassPainter.drawEdge(foregroundCanvas, circle, glass, size, size)
                 }
             }
