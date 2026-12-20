@@ -165,16 +165,17 @@ private fun IconViewer() {
                     val decoration = repository?.decoration(app.packageName + "/" + app.className)
                     val themedIcon = repository?.themedIcon(app.packageName, app.className)
                     val source = themedIcon ?: app.sourceDrawable()
+                    val diagnosticSource = app.sourceDrawable()
                     val engine = IconRenderer(context).apply { reshapeLegacy = reshape; this.glass = glass; this.shadow = shadow }
                     val layerPreviews = linkedMapOf<CompositionLayer, Bitmap>()
-                    if (source is AdaptiveIconDrawable) {
-                        extractAdaptiveIconLayerBitmaps(source, context.resources, engine.iconSizePx)?.let { layers ->
+                    if (diagnosticSource is AdaptiveIconDrawable) {
+                        extractAdaptiveIconLayerBitmaps(diagnosticSource, context.resources, engine.iconSizePx)?.let { layers ->
                             layerPreviews[CompositionLayer.BACKGROUND] = layers.background
                             layerPreviews[CompositionLayer.FOREGROUND] = layers.foreground
                         }
                     } else {
                         layerPreviews[CompositionLayer.FOREGROUND] = drawDrawableAtDiagnosticSize(
-                            source,
+                            diagnosticSource,
                             engine.iconSizePx,
                             context.resources.displayMetrics.densityDpi
                         )
