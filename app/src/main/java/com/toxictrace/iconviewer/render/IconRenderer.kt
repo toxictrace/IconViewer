@@ -1918,11 +1918,7 @@ class IconRenderer(context: Context) {
                 val selected = when {
                     adaptive.isNotEmpty() -> adaptive
                     foreground.isNotEmpty() -> foreground
-                    background.isNotEmpty() -> indices.filterNot {
-                        drawable.getId(it) == android.R.id.background
-                    }
-                    indices.size > 1 -> listOf(indices.last())
-                    else -> indices
+                    else -> emptyList()
                 }
                 selected.forEach { index ->
                     drawDrawableForegroundWithoutAdaptiveMask(
