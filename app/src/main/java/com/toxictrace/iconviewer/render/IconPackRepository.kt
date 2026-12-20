@@ -389,7 +389,7 @@ class IconPackRepository(private val context: Context) {
             val drawableId = loadedIds?.get(name)
                 ?: resources.getIdentifier(name, "drawable", loadedPackage)
             if (drawableId == 0) null
-            else foregroundResourceId(resources, drawableId)?.let { decode(resources, it) }
+            else foregroundDrawable(resources, drawableId)
         }
         fun selected(drawables: List<Drawable>): Drawable? = when {
             drawables.isEmpty() -> null
@@ -411,48 +411,34 @@ class IconPackRepository(private val context: Context) {
     fun themedIcon(packageName: String, className: String): Drawable? =
         iconLayers(packageName, className)?.foreground
 
-    // appfilter drawable entries are the pack's icon artwork.
-    // Container drawables expose their foreground only through an explicit layer declaration.
-    private fun foregroundResourceId(resources: Resources, drawableId: Int): Int? {
-        val value = TypedValue()
-        if (!runCatching { resources.getValue(drawableId, value, true) }.isSuccess) return null
-        if (value.string?.toString()?.endsWith(".xml") != true) return drawableId
+    // A mapped app drawable can be a flattened PNG. It is not a foreground
+    // layer unless the resource declares an adaptive or named layer drawable.
+    // Never return a complete mapped icon as the editor's Foreground layer.
+    private fun foregroundDrawable(resources: Resources, drawableId: Int): Drawable? {
+        val root = decode(resources, drawableId) ?: return null
 
-        val androidNamespace = "http://schemas.android.com/apk/res/android"
-        return runCatching {
-            resources.getXml(drawableId).use { parser ->
-                var root: String? = null
-                var rootDepth = -1
-                while (parser.next() != XmlPullParser.END_DOCUMENT) {
-                    if (parser.eventType != XmlPullParser.START_TAG) continue
-                    if (root == null) {
-                        root = parser.name
-                        rootDepth = parser.depth
-                        if (root != "adaptive-icon" && root != "layer-list") return@use drawableId
-                        continue
+        fun extract(drawable: Drawable, depth: Int): Drawable? {
+            if (depth > 8) return null
+            return when (drawable) {
+                is android.graphics.drawable.AdaptiveIconDrawable ->
+                    drawable.foreground
+                is android.graphics.drawable.LayerDrawable -> {
+                    for (index in 0 until drawable.numberOfLayers) {
+                        val layerId = drawable.getId(index)
+                        val layerName = layerId.takeIf { it != 0 }?.let {
+                            runCatching { resources.getResourceEntryName(it) }.getOrNull()
+                        }
+                        if (layerName == "foreground") return drawable.getDrawable(index)
                     }
-                    if (parser.depth != rootDepth + 1) continue
-
-                    val resourceId = when (root) {
-                        "adaptive-icon" -> if (parser.name == "foreground") {
-                            parser.getAttributeResourceValue(androidNamespace, "drawable", 0)
-                        } else 0
-                        "layer-list" -> if (parser.name == "item") {
-                            val layerId = parser.getAttributeResourceValue(androidNamespace, "id", 0)
-                            val layerName = layerId.takeIf { it != 0 }?.let {
-                                runCatching { resources.getResourceEntryName(it) }.getOrNull()
-                            }
-                            if (layerName == "foreground") {
-                                parser.getAttributeResourceValue(androidNamespace, "drawable", 0)
-                            } else 0
-                        } else 0
-                        else -> 0
-                    }
-                    if (resourceId != 0) return@use resourceId
+                    null
                 }
-                null
+                is android.graphics.drawable.DrawableWrapper ->
+                    drawable.drawable?.let { extract(it, depth + 1) }
+                else -> null
             }
-        }.getOrNull()
+        }
+
+        return extract(root, 0)
     }
 
     fun hasCalendar(packageName: String, className: String): Boolean =
