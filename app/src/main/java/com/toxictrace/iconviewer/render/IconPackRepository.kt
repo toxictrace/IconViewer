@@ -446,9 +446,9 @@ class IconPackRepository(private val context: Context) {
             "foreground", "icon_foreground" -> "foreground"
             "background", "adaptive_background" -> "adaptiveBackground"
             "monochrome", "icon_monochrome" -> "monochrome"
-            "iconback", "icon_back" -> "iconBack"
-            "iconmask", "icon_mask" -> "iconMask"
-            "iconupon", "icon_upon", "overlay" -> "iconUpon"
+            "iconback", "icon_back", "back" -> "iconBack"
+            "iconmask", "icon_mask", "mask" -> "iconMask"
+            "iconupon", "icon_upon", "upon", "overlay" -> "iconUpon"
             else -> null
         }
 
