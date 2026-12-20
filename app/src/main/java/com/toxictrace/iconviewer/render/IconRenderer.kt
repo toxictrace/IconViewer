@@ -1067,40 +1067,18 @@ class IconRenderer(context: Context) {
                 }
             }
         } else null
-        val foregroundSourceBitmap = when {
-            generatedPack -> sourceBitmap
-            synthesizeMissingBack -> createBitmap(size, size).also { bitmap ->
+        val foregroundSourceBitmap = if (generatedPack) {
+            sourceBitmap
+        } else {
+            createBitmap(size, size).also { bitmap ->
                 val oldBounds = Rect(source.bounds)
                 try {
                     source.setBounds(0, 0, size, size)
-                    val foregroundCanvas = Canvas(bitmap)
-                    if (containsAdaptiveIcon(source) || containsDrawableBackground(source)) {
-                        drawDrawableForegroundWithoutAdaptiveMask(foregroundCanvas, source)
-                    } else {
-                        drawDrawableWithoutAdaptiveMask(foregroundCanvas, source)
-                        val pixels = IntArray(size * size)
-                        bitmap.getPixels(pixels, 0, size, 0, 0, size, size)
-                        val content = BakedBacking.contentBounds(pixels, size)
-                            ?.takeIf { PictureFrame.solid(pixels, size) }
-                        val candidate = pixels.copyOf()
-                        val cleared = content?.let { box ->
-                            BakedBacking.clear(candidate, size)?.takeIf {
-                                BakedBacking.spans(
-                                    it,
-                                    box,
-                                    (size * BakedBacking.TILE_SLACK).roundToInt()
-                                )
-                            }
-                        }
-                        if (cleared != null) {
-                            bitmap.setPixels(candidate, 0, size, 0, 0, size, size)
-                        }
-                    }
+                    drawDrawableForegroundWithoutAdaptiveMask(Canvas(bitmap), source)
                 } finally {
                     source.bounds = oldBounds
                 }
             }
-            else -> null
         }
         val plateColor = sourceBitmap?.let(::legacyPlateColor) ?: Color.TRANSPARENT
         val packScale = decoration?.scale?.takeIf { it > 0f } ?: 1f
