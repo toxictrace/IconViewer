@@ -214,7 +214,7 @@ private fun LayerEditorCard(
                 scaleX = if (isDragging) 1.015f else 1f
                 scaleY = if (isDragging) 1.015f else 1f
             }
-            .zIndex(if (isDragging) 1f else 0f)
+            .zIndex(if (isDragging) 1f else 0f),
         colors = CardDefaults.cardColors(
             containerColor = when {
                 isDragging -> MaterialTheme.colorScheme.secondaryContainer
