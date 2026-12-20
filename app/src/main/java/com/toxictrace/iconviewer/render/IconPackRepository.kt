@@ -383,18 +383,32 @@ class IconPackRepository(private val context: Context) {
     // foreground, and layer order is never used to guess its role.
     private fun foregroundLayer(drawable: Drawable, resources: Resources): Drawable? =
         when (drawable) {
-            is AdaptiveIconDrawable -> drawable.foreground
+            is AdaptiveIconDrawable -> drawable.foreground?.let { resolveForegroundChild(it, resources) }
             is DrawableWrapper -> drawable.drawable?.let { foregroundLayer(it, resources) }
-            is LayerDrawable -> {
-                (0 until drawable.numberOfLayers).firstNotNullOfOrNull { index ->
-                    val layerId = drawable.getId(index)
-                    val layerName = if (layerId == 0) null else {
-                        runCatching { resources.getResourceEntryName(layerId) }.getOrNull()
-                    }
-                    if (layerName == "foreground") drawable.getDrawable(index) else null
-                }?.let { foregroundLayer(it, resources) }
+            is LayerDrawable -> foregroundIndex(drawable, resources)?.let {
+                resolveForegroundChild(drawable.getDrawable(it), resources)
             }
             else -> null
+        }
+
+    private fun resolveForegroundChild(drawable: Drawable, resources: Resources): Drawable =
+        when (drawable) {
+            is AdaptiveIconDrawable -> drawable.foreground?.let { resolveForegroundChild(it, resources) } ?: drawable
+            is DrawableWrapper -> drawable.drawable?.let { child ->
+                foregroundLayer(child, resources)?.let { resolveForegroundChild(it, resources) } ?: drawable
+            } ?: drawable
+            is LayerDrawable -> foregroundIndex(drawable, resources)?.let {
+                resolveForegroundChild(drawable.getDrawable(it), resources)
+            } ?: drawable
+            else -> drawable
+        }
+
+    private fun foregroundIndex(drawable: LayerDrawable, resources: Resources): Int? =
+        (0 until drawable.numberOfLayers).firstOrNull { index ->
+            val layerId = drawable.getId(index)
+            layerId != 0 && runCatching {
+                resources.getResourceEntryName(layerId) == "foreground"
+            }.getOrDefault(false)
         }
 
     fun hasCalendar(packageName: String, className: String): Boolean =
