@@ -1860,10 +1860,17 @@ class IconRenderer(context: Context) {
                 drawDrawableForegroundWithoutAdaptiveMask(canvas, it, applyAdaptiveBleed)
             } ?: drawable.draw(canvas)
             is LayerDrawable -> {
-                val adaptive = (0 until drawable.numberOfLayers)
-                    .filter { containsAdaptiveIcon(drawable.getDrawable(it)) }
-                val selected = adaptive.ifEmpty {
-                    (0 until drawable.numberOfLayers).toList()
+                val indices = (0 until drawable.numberOfLayers).toList()
+                val adaptive = indices.filter { containsAdaptiveIcon(drawable.getDrawable(it)) }
+                val background = indices.filter {
+                    drawable.getId(it) == android.R.id.background
+                }
+                val selected = when {
+                    adaptive.isNotEmpty() -> adaptive
+                    background.isNotEmpty() -> indices.filterNot {
+                        drawable.getId(it) == android.R.id.background
+                    }
+                    else -> indices
                 }
                 selected.forEach { index ->
                     drawDrawableForegroundWithoutAdaptiveMask(
