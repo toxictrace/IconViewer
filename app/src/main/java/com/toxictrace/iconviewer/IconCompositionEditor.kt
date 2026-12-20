@@ -37,6 +37,7 @@ fun IconCompositionEditor(
     appLabel: String,
     config: IconCompositionConfig,
     preview: Bitmap?,
+    layerPreviews: Map<CompositionLayer, Bitmap> = emptyMap(),
     onChange: (IconCompositionConfig) -> Unit,
     onSaveForApp: () -> Boolean,
     onApplyToAll: () -> Boolean,
@@ -124,6 +125,7 @@ fun IconCompositionEditor(
                         layer = layer,
                         index = index,
                         value = config.adjustment(layer),
+                        preview = layerPreviews[layer],
                         isDragging = draggingLayer == layer,
                         isDropTarget = draggingLayer != null && layer != draggingLayer && index == dropTargetIndex,
                         dragOffset = dragOffset,
@@ -197,6 +199,7 @@ private fun LayerEditorCard(
     layer: CompositionLayer,
     index: Int,
     value: LayerAdjustment,
+    preview: Bitmap?,
     isDragging: Boolean,
     isDropTarget: Boolean,
     dragOffset: Float,
@@ -263,6 +266,13 @@ private fun LayerEditorCard(
                         contentDescription = "Перетащить слой",
                         tint = if (isDragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(28.dp)
+                    )
+                }
+                preview?.let {
+                    Image(
+                        bitmap = it.asImageBitmap(),
+                        contentDescription = title,
+                        modifier = Modifier.size(48.dp)
                     )
                 }
                 Column(Modifier.weight(1f).padding(start = 8.dp)) {

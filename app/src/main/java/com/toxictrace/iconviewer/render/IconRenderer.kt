@@ -976,13 +976,39 @@ class IconRenderer(context: Context) {
             generatedPack = packSelected && !isThemedIcon)
     }
 
+    fun renderEditorLayers(
+        source: Drawable,
+        decoration: IconPackDecoration?,
+        shape: IconShape,
+        customShape: CustomShapeSpec?,
+        config: IconCompositionConfig,
+        isThemedIcon: Boolean = false,
+        packSelected: Boolean = decoration != null
+    ): Map<CompositionLayer, Bitmap> {
+        val layers = linkedMapOf<CompositionLayer, Bitmap>()
+        val rendered = renderLayerComposition(
+            source,
+            decoration,
+            shape,
+            customShape,
+            config,
+            generatedPack = packSelected && !isThemedIcon,
+            onLayerCaptured = { layer, bitmap ->
+                layers[layer] = bitmap.copy(Bitmap.Config.ARGB_8888, true)
+            }
+        )
+        bitmapOf(rendered)?.let { if (!it.isRecycled) it.recycle() }
+        return layers
+    }
+
     private fun renderLayerComposition(
         source: Drawable,
         decoration: IconPackDecoration?,
         shape: IconShape,
         customShape: CustomShapeSpec?,
         config: IconCompositionConfig,
-        generatedPack: Boolean
+        generatedPack: Boolean,
+        onLayerCaptured: ((CompositionLayer, Bitmap) -> Unit)? = null
     ): Drawable {
         val size = iconSizePx
         val systemMask = glassPainter.systemMask(
@@ -1014,6 +1040,7 @@ class IconRenderer(context: Context) {
         }
 
         fun composite(bitmap: Bitmap, layer: CompositionLayer, base: Float, mode: PorterDuff.Mode? = null) {
+            onLayerCaptured?.invoke(layer, bitmap)
             val value = config.adjustment(layer)
             if (!value.enabled) {
                 bitmap.recycle()
