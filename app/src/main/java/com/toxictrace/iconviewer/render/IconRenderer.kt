@@ -1061,7 +1061,12 @@ class IconRenderer(context: Context) {
                 val oldBounds = Rect(source.bounds)
                 try {
                     source.setBounds(0, 0, size, size)
-                    drawDrawableWithoutAdaptiveMask(Canvas(bitmap), source)
+                    val sourceCanvas = Canvas(bitmap)
+                    if (synthesizeMissingBack) {
+                        drawDrawableForegroundWithoutAdaptiveMask(sourceCanvas, source)
+                    } else {
+                        drawDrawableWithoutAdaptiveMask(sourceCanvas, source)
+                    }
                 } finally {
                     source.bounds = oldBounds
                 }
@@ -1742,7 +1747,15 @@ class IconRenderer(context: Context) {
             return
         }
         if (hasBack) {
-            drawBase(canvas, source, packScale, hasBack = true)
+            val drawnSize = (iconSizePx * packScale.coerceIn(0.3f, 1f)).roundToInt()
+            val offset = (iconSizePx - drawnSize) / 2
+            val oldBounds = Rect(source.bounds)
+            try {
+                source.setBounds(offset, offset, offset + drawnSize, offset + drawnSize)
+                drawDrawableForegroundWithoutAdaptiveMask(canvas, source)
+            } finally {
+                source.bounds = oldBounds
+            }
             return
         }
         val drawnSize = (iconSizePx * LEGACY_SHAPE_FILL).roundToInt()
