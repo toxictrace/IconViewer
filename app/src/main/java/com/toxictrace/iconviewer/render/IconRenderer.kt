@@ -1183,14 +1183,6 @@ class IconRenderer(context: Context) {
                             } finally {
                                 packBack.bounds = oldBounds
                             }
-                        } else {
-                            val oldBounds = Rect(source.bounds)
-                            try {
-                                source.setBounds(0, 0, size, size)
-                                drawDrawableBackgroundWithoutAdaptiveMask(backCanvas, source)
-                            } finally {
-                                source.bounds = oldBounds
-                            }
                         }
                     }
                     composite(bitmap, layer, 1f)
