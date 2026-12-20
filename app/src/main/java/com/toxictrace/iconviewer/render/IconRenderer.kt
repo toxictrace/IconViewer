@@ -1908,14 +1908,19 @@ class IconRenderer(context: Context) {
             is LayerDrawable -> {
                 val indices = (0 until drawable.numberOfLayers).toList()
                 val adaptive = indices.filter { containsAdaptiveIcon(drawable.getDrawable(it)) }
+                val foreground = indices.filter {
+                    drawable.getId(it) == android.R.id.foreground
+                }
                 val background = indices.filter {
                     drawable.getId(it) == android.R.id.background
                 }
                 val selected = when {
                     adaptive.isNotEmpty() -> adaptive
+                    foreground.isNotEmpty() -> foreground
                     background.isNotEmpty() -> indices.filterNot {
                         drawable.getId(it) == android.R.id.background
                     }
+                    indices.size > 1 -> listOf(indices.last())
                     else -> indices
                 }
                 selected.forEach { index ->
