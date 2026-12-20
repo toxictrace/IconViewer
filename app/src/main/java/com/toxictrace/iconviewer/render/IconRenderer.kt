@@ -1059,13 +1059,19 @@ class IconRenderer(context: Context) {
             !hasDeclaredPackBack &&
             !containsDrawableBackground(source)
         val useGeneratedComposition = generatedPack || synthesizeMissingBack
-        val sourceBitmap = if (useGeneratedComposition) createBitmap(size, size).also { bitmap ->
-            val oldBounds = Rect(source.bounds)
-            try {
-                source.setBounds(0, 0, size, size)
-                drawDrawableWithoutAdaptiveMask(Canvas(bitmap), source)
-            } finally {
-                source.bounds = oldBounds
+        val splitMappedPackArtwork = !generatedPack &&
+            hasDeclaredPackBack &&
+            !containsAdaptiveIcon(source)
+        val sourceBitmap = if (useGeneratedComposition || splitMappedPackArtwork) {
+            createBitmap(size, size).also { bitmap ->
+                val oldBounds = Rect(source.bounds)
+                try {
+                    source.setBounds(0, 0, size, size)
+                    drawDrawableWithoutAdaptiveMask(Canvas(bitmap), source)
+                } finally {
+                    source.bounds = oldBounds
+                }
+                if (splitMappedPackArtwork) removeEdgeConnectedPlate(bitmap)
             }
         } else null
         val plateColor = sourceBitmap?.let(::legacyPlateColor) ?: Color.TRANSPARENT
@@ -1737,6 +1743,65 @@ class IconRenderer(context: Context) {
         val offset = (iconSizePx - drawnSize) / 2
         source.setBounds(offset, offset, offset + drawnSize, offset + drawnSize)
         drawDrawableWithoutAdaptiveMask(canvas, source)
+    }
+
+    // Mapped legacy pack entries are often flattened bitmaps. When appfilter
+    // also supplies iconback, remove the bitmap's edge-connected plate so only
+    // its central artwork is exposed as the editable foreground layer.
+    private fun removeEdgeConnectedPlate(bitmap: Bitmap) {
+        val width = bitmap.width
+        val height = bitmap.height
+        if (width < 8 || height < 8) return
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        var minX = width
+        var minY = height
+        var maxX = -1
+        var maxY = -1
+        for (y in 0 until height) for (x in 0 until width) {
+            if (Color.alpha(pixels[y * width + x]) > 16) {
+                minX = minOf(minX, x)
+                minY = minOf(minY, y)
+                maxX = maxOf(maxX, x)
+                maxY = maxOf(maxY, y)
+            }
+        }
+        if (maxX <= minX || maxY <= minY) return
+        val bandX = ((maxX - minX + 1) * 0.08f).roundToInt().coerceAtLeast(1)
+        val bandY = ((maxY - minY + 1) * 0.08f).roundToInt().coerceAtLeast(1)
+        var red = 0L
+        var green = 0L
+        var blue = 0L
+        var samples = 0L
+        for (y in minY..maxY) for (x in minX..maxX) {
+            if (x >= minX + bandX && x < maxX - bandX &&
+                y >= minY + bandY && y < maxY - bandY
+            ) continue
+            val color = pixels[y * width + x]
+            if (Color.alpha(color) <= 16) continue
+            red += Color.red(color)
+            green += Color.green(color)
+            blue += Color.blue(color)
+            samples++
+        }
+        if (samples == 0L) return
+        val bgR = (red / samples).toInt()
+        val bgG = (green / samples).toInt()
+        val bgB = (blue / samples).toInt()
+        for (i in pixels.indices) {
+            val color = pixels[i]
+            val alpha = Color.alpha(color)
+            if (alpha == 0) continue
+            val distance = maxOf(
+                kotlin.math.abs(Color.red(color) - bgR),
+                kotlin.math.abs(Color.green(color) - bgG),
+                kotlin.math.abs(Color.blue(color) - bgB)
+            )
+            val foregroundAlpha = ((distance - 28) * 255 / 52).coerceIn(0, 255)
+            pixels[i] = Color.argb(alpha * foregroundAlpha / 255,
+                Color.red(color), Color.green(color), Color.blue(color))
+        }
+        bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
     }
 
     private fun drawShapedForegroundBase(canvas: Canvas, source: Drawable, packScale: Float, hasBack: Boolean) {
