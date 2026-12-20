@@ -659,6 +659,7 @@ private fun inspect(
         com.toxictrace.iconviewer.render.IconPackRepository(context).also { it.load(packageName) }
     }
     val packComponent = "${app.packageName}/${app.className}"
+    val inspectedPackLayers = packRepository?.iconLayers(app.packageName, app.className)
 
     fun render(shape: IconShape, legacy: ReshapeLegacy, glass: IconGlass): Bitmap {
         val engine = IconRenderer(context).apply {
@@ -748,7 +749,11 @@ private fun inspect(
     val visible = pixels.count { Color.alpha(it) > 0 }
     val bounds = alphaBounds(source)
     val density = context.resources.displayMetrics
-    val adaptive = app.sourceDrawable() as? AdaptiveIconDrawable
+    // Reuse extracted icon-pack layers in the existing adaptive-layer diagnostics.
+    val packAdaptive = inspectedPackLayers
+        ?.takeIf { it.foreground != null && it.adaptiveBackground != null }
+        ?.let { AdaptiveIconDrawable(it.adaptiveBackground, it.foreground) }
+    val adaptive = packAdaptive ?: (app.sourceDrawable() as? AdaptiveIconDrawable)
     val adaptiveDiagnostics = adaptive?.let { inspectAdaptiveIcon(it, context.resources) }
     val classifier = IconRenderer(context).inspectLegacyKind(app.sourceDrawable())
     val silhouette = SilhouetteMask.of(pixels, source.width, source.height)
@@ -759,6 +764,7 @@ private fun inspect(
         appendLine("Drawable class: ${sourceDrawable.javaClass.name}")
         appendLine("Drawable intrinsic size: ${sourceDrawable.intrinsicWidth}x${sourceDrawable.intrinsicHeight}")
         appendLine("Original drawable bounds: ${oldBounds.flattenToString()}")
+        appendLine("Adaptive diagnostics source: ${if (packAdaptive != null) "selected icon pack appfilter layers" else "application icon"}")
         appendLine("Adaptive icon: ${adaptive != null}")
         appendLine("Adaptive background: ${adaptive?.background?.javaClass?.name ?: "n/a"}")
         appendLine("Adaptive foreground: ${adaptive?.foreground?.javaClass?.name ?: "n/a"}")
