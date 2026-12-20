@@ -1162,13 +1162,29 @@ class IconRenderer(context: Context) {
                     } else {
                         val drawable = backs.firstOrNull()?.drawable
                         if (drawable != null) {
-                            val oldBounds = Rect(drawable.bounds)
+                            val backBitmap = createBitmap(size, size)
+                            val oldBackBounds = Rect(drawable.bounds)
                             try {
                                 drawable.setBounds(0, 0, size, size)
-                                drawable.draw(backCanvas)
+                                drawable.draw(Canvas(backBitmap))
                             } finally {
-                                drawable.bounds = oldBounds
+                                drawable.bounds = oldBackBounds
                             }
+
+                            val sourceBitmap = createBitmap(size, size)
+                            val oldSourceBounds = Rect(source.bounds)
+                            val tintColor = try {
+                                source.setBounds(0, 0, size, size)
+                                drawDrawableWithoutAdaptiveMask(Canvas(sourceBitmap), source)
+                                legacyPlateColor(sourceBitmap)
+                            } finally {
+                                source.bounds = oldSourceBounds
+                                sourceBitmap.recycle()
+                            }
+                            val tintedBack = tintIconBack(backBitmap, tintColor)
+                            backCanvas.drawBitmap(tintedBack, 0f, 0f, null)
+                            tintedBack.recycle()
+                            backBitmap.recycle()
                         } else {
                             val oldBounds = Rect(source.bounds)
                             try {
