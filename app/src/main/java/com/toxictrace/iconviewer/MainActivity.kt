@@ -219,13 +219,20 @@ private fun IconViewer() {
                                 ?.let { IconCompositionConfig.decode(it) }
                                 ?: compositionPrefs.getString("all", null)?.let { IconCompositionConfig.decode(it) }
                             val output = when {
-                                repository != null -> renderer.renderComposition(
+                                repository != null -> packLayers?.let { layers ->
+                                    renderer.renderComposition(
+                                        layers,
+                                        shape,
+                                        custom,
+                                        savedComposition ?: IconCompositionConfig.defaults()
+                                    )
+                                } ?: renderer.renderComposition(
                                     source,
                                     decoration,
                                     shape,
                                     custom,
                                     savedComposition ?: IconCompositionConfig.defaults(),
-                                    isThemedIcon = packLayers?.hasMappedIcon == true,
+                                    isThemedIcon = false,
                                     packSelected = true
                                 )
                                 savedComposition != null -> renderer.renderComposition(
