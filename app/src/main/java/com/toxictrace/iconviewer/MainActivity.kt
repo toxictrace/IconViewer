@@ -122,8 +122,20 @@ private fun IconViewer() {
                     val engine = IconRenderer(context).apply { reshapeLegacy = reshape; this.glass = glass; this.shadow = shadow }
                     val source = context.packageManager.getApplicationIcon(app.info)
                     val output = when {
-                        repository == null -> engine.render(source, null, shape, custom, glass)
-                        themedIcon != null -> engine.render(themedIcon, decoration, shape, custom, glass, preservePackIcon = true)
+                        repository == null -> if (glass == IconGlass.OFF) {
+                            engine.renderSystemVariant(source, shape, custom)
+                        } else {
+                            engine.renderOwnIcon(source, shape, custom, glass)
+                        }
+                        themedIcon != null -> engine.render(
+                            themedIcon,
+                            decoration = null,
+                            shape = shape,
+                            customShape = custom,
+                            glass = glass,
+                            fillPackArtworkToShape = shape != com.toxictrace.iconviewer.render.IconShape.SYSTEM,
+                            preservePackIcon = shape == com.toxictrace.iconviewer.render.IconShape.SYSTEM
+                        )
                         else -> engine.renderPackIcon(source, decoration, shape, custom, glass)
                     }
                     IconRenderer.bitmapOf(output) ?: drawableBitmap(output)
@@ -148,8 +160,20 @@ private fun IconViewer() {
                             val themedIcon = repository?.themedIcon(app.packageName, app.className)
                             val decoration = repository?.decoration(app.packageName + "/" + app.className)
                             val output = when {
-                                repository == null -> renderer.render(source, null, shape, custom, glass)
-                                themedIcon != null -> renderer.render(themedIcon, decoration, shape, custom, glass, preservePackIcon = true)
+                                repository == null -> if (glass == IconGlass.OFF) {
+                                    renderer.renderSystemVariant(source, shape, custom)
+                                } else {
+                                    renderer.renderOwnIcon(source, shape, custom, glass)
+                                }
+                                themedIcon != null -> renderer.render(
+                                    themedIcon,
+                                    decoration = null,
+                                    shape = shape,
+                                    customShape = custom,
+                                    glass = glass,
+                                    fillPackArtworkToShape = shape != com.toxictrace.iconviewer.render.IconShape.SYSTEM,
+                                    preservePackIcon = shape == com.toxictrace.iconviewer.render.IconShape.SYSTEM
+                                )
                                 else -> renderer.renderPackIcon(source, decoration, shape, custom, glass)
                             }
                             IconRenderer.bitmapOf(output) ?: drawableBitmap(output)
@@ -510,7 +534,12 @@ private fun inspect(
             this.glass = glass
             this.shadow = shadow
         }
-        val output = engine.render(pm.getApplicationIcon(app.info), null, shape, custom, glass)
+        val source = pm.getApplicationIcon(app.info)
+        val output = if (glass == IconGlass.OFF) {
+            engine.renderSystemVariant(source, shape, custom)
+        } else {
+            engine.renderOwnIcon(source, shape, custom, glass)
+        }
         return IconRenderer.bitmapOf(output) ?: drawableBitmap(output)
     }
     val shapes = iconShapes.map { Preview(it.name, "Форма маски", render(it, selectedLegacy, selectedGlass)) }
@@ -554,11 +583,12 @@ private fun inspect(
                 // A themed icon keeps its artwork. Add only iconback before applying the selected shape.
                 packIcon != null -> engine.render(
                     packIcon,
-                    decoration = packDecoration,
+                    decoration = null,
                     shape = form,
                     customShape = custom,
                     glass = selectedGlass,
-                    preservePackIcon = true,
+                    fillPackArtworkToShape = form != com.toxictrace.iconviewer.render.IconShape.SYSTEM,
+                    preservePackIcon = form == com.toxictrace.iconviewer.render.IconShape.SYSTEM,
                 )
                 // Missing themed icons use the pack background and a circular system icon.
                 else -> engine.renderPackIcon(
