@@ -34,7 +34,9 @@ data class IconPackLayers(
     val iconMask: Drawable?,
     val iconUpon: Drawable?,
     val scale: Float,
-    val hasMappedIcon: Boolean
+    val hasMappedIcon: Boolean,
+    val adaptiveBackground: Drawable? = null,
+    val monochrome: Drawable? = null
 ) {
     val decoration: IconPackDecoration?
         get() = if (iconBack.isEmpty() && iconMask == null && iconUpon == null) null
@@ -385,60 +387,97 @@ class IconPackRepository(private val context: Context) {
         val resources = packResources ?: return null
         val component = "$packageName/$className"
         val drawableName = drawableFor(componentMap, packageFallback, packageName, className)
-        val foreground = drawableName?.let { name ->
+        val parts = drawableName?.let { name ->
             val drawableId = loadedIds?.get(name)
                 ?: resources.getIdentifier(name, "drawable", loadedPackage)
-            if (drawableId == 0) null
-            else foregroundDrawable(resources, drawableId)
+            if (drawableId == 0) null else extractNamedLayers(resources, drawableId)
         }
         fun selected(drawables: List<Drawable>): Drawable? = when {
             drawables.isEmpty() -> null
             else -> drawables[stableIndex(component, drawables.size)]
         }
-        if (foreground == null && backCandidates.isEmpty() &&
-            maskDrawables.isEmpty() && uponDrawables.isEmpty()
+        val namedBack = parts?.iconBack?.let { listOf(IconPackBack(it, drawableColor(it))) }.orEmpty()
+        val backs = if (namedBack.isNotEmpty()) namedBack else backCandidates
+        val mask = parts?.iconMask ?: selected(maskDrawables)
+        val upon = parts?.iconUpon ?: selected(uponDrawables)
+        if (parts?.foreground == null && parts?.adaptiveBackground == null &&
+            parts?.monochrome == null && backs.isEmpty() && mask == null && upon == null
         ) return null
         return IconPackLayers(
-            foreground = foreground,
-            iconBack = backCandidates,
-            iconMask = selected(maskDrawables),
-            iconUpon = selected(uponDrawables),
+            foreground = parts?.foreground,
+            iconBack = backs,
+            iconMask = mask,
+            iconUpon = upon,
             scale = iconScale,
-            hasMappedIcon = drawableName != null
+            hasMappedIcon = drawableName != null,
+            adaptiveBackground = parts?.adaptiveBackground,
+            monochrome = parts?.monochrome
         )
     }
 
-    fun themedIcon(packageName: String, className: String): Drawable? =
-        iconLayers(packageName, className)?.foreground
+    private data class ExtractedDrawableLayers(
+        val foreground: Drawable? = null,
+        val adaptiveBackground: Drawable? = null,
+        val monochrome: Drawable? = null,
+        val iconBack: Drawable? = null,
+        val iconMask: Drawable? = null,
+        val iconUpon: Drawable? = null
+    )
 
-    // A mapped app drawable can be a flattened PNG. It is not a foreground
-    // layer unless the resource declares an adaptive or named layer drawable.
-    // Never return a complete mapped icon as the editor's Foreground layer.
-    private fun foregroundDrawable(resources: Resources, drawableId: Int): Drawable? {
+    // Extracts only layers explicitly exposed by Android drawable structures.
+    // LayerDrawable children are classified by their resource IDs, never by position.
+    private fun extractNamedLayers(resources: Resources, drawableId: Int): ExtractedDrawableLayers? {
         val root = decode(resources, drawableId) ?: return null
 
-        fun extract(drawable: Drawable, depth: Int): Drawable? {
-            if (depth > 8) return null
+        fun visit(drawable: Drawable, depth: Int): ExtractedDrawableLayers {
+            if (depth > 8) return ExtractedDrawableLayers()
             return when (drawable) {
-                is android.graphics.drawable.AdaptiveIconDrawable ->
-                    drawable.foreground
+                is android.graphics.drawable.AdaptiveIconDrawable -> {
+                    val monochrome = if (android.os.Build.VERSION.SDK_INT >= 33) {
+                        drawable.monochrome
+                    } else null
+                    ExtractedDrawableLayers(
+                        foreground = drawable.foreground,
+                        adaptiveBackground = drawable.background,
+                        monochrome = monochrome
+                    )
+                }
                 is android.graphics.drawable.LayerDrawable -> {
+                    var result = ExtractedDrawableLayers()
                     for (index in 0 until drawable.numberOfLayers) {
-                        val layerId = drawable.getId(index)
-                        val layerName = layerId.takeIf { it != 0 }?.let {
-                            runCatching { resources.getResourceEntryName(it) }.getOrNull()
+                        val id = drawable.getId(index)
+                        val name = if (id != 0) {
+                            runCatching { resources.getResourceEntryName(id) }.getOrNull()
+                        } else null
+                        val child = drawable.getDrawable(index)
+                        val nested = visit(child, depth + 1)
+                        result = when (name?.lowercase()) {
+                            "foreground", "icon_foreground" -> result.copy(foreground = child)
+                            "background", "adaptive_background" -> result.copy(adaptiveBackground = child)
+                            "monochrome", "icon_monochrome" -> result.copy(monochrome = child)
+                            "iconback", "icon_back" -> result.copy(iconBack = child)
+                            "iconmask", "icon_mask" -> result.copy(iconMask = child)
+                            "iconupon", "icon_upon", "overlay" -> result.copy(iconUpon = child)
+                            else -> result
                         }
-                        if (layerName == "foreground") return drawable.getDrawable(index)
+                        result = result.copy(
+                            foreground = result.foreground ?: nested.foreground,
+                            adaptiveBackground = result.adaptiveBackground ?: nested.adaptiveBackground,
+                            monochrome = result.monochrome ?: nested.monochrome,
+                            iconBack = result.iconBack ?: nested.iconBack,
+                            iconMask = result.iconMask ?: nested.iconMask,
+                            iconUpon = result.iconUpon ?: nested.iconUpon
+                        )
                     }
-                    null
+                    result
                 }
                 is android.graphics.drawable.DrawableWrapper ->
-                    drawable.drawable?.let { extract(it, depth + 1) }
-                else -> null
+                    drawable.drawable?.let { visit(it, depth + 1) } ?: ExtractedDrawableLayers()
+                else -> ExtractedDrawableLayers()
             }
         }
 
-        return extract(root, 0)
+        return visit(root, 0)
     }
 
     fun hasCalendar(packageName: String, className: String): Boolean =
