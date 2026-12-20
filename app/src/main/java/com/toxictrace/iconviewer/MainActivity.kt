@@ -12,7 +12,10 @@ import android.graphics.drawable.DrawableWrapper
 import android.graphics.drawable.LayerDrawable
 import android.os.Bundle
 import android.content.pm.ApplicationInfo
+import android.content.pm.LauncherActivityInfo
+import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
+import android.os.Process
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
@@ -41,7 +44,18 @@ import kotlinx.coroutines.withContext
 import kotlin.math.max
 import kotlin.math.min
 
-data class AppRow(val label: String, val packageName: String, val info: ApplicationInfo, val className: String)
+data class AppRow(
+    val label: String,
+    val packageName: String,
+    val info: ApplicationInfo,
+    val className: String,
+    val activity: LauncherActivityInfo,
+    val dynamicIcons: DynamicAppIcons
+) {
+    fun sourceDrawable(): Drawable =
+        dynamicIcons.forDay(activity, java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_MONTH))
+            ?: activity.getIcon(0)
+}
 data class Preview(val title: String, val note: String, val bitmap: Bitmap)
 data class ReportSection(val title: String, val content: String)
 data class Inspection(val shapes: List<Preview>, val legacy: List<Preview>, val glass: List<Preview>, val adaptive: List<Preview>, val packPreviews: List<Preview>, val packSourcePreview: Preview?, val packStatus: String?, val report: String)
@@ -120,7 +134,7 @@ private fun IconViewer() {
                     val decoration = repository?.decoration(app.packageName + "/" + app.className)
                     val themedIcon = repository?.themedIcon(app.packageName, app.className)
                     val engine = IconRenderer(context).apply { reshapeLegacy = reshape; this.glass = glass; this.shadow = shadow }
-                    val source = context.packageManager.getApplicationIcon(app.info)
+                    val source = app.sourceDrawable()
                     val output = when {
                         repository == null -> if (glass == IconGlass.OFF) {
                             engine.renderSystemVariant(source, shape, custom)
@@ -156,7 +170,7 @@ private fun IconViewer() {
                     val renderer = IconRenderer(context).apply { reshapeLegacy = reshape; this.glass = glass; this.shadow = shadow }
                     apps.map { app ->
                         val bitmap = runCatching {
-                            val source = pm.getApplicationIcon(app.info)
+                            val source = app.sourceDrawable()
                             val themedIcon = repository?.themedIcon(app.packageName, app.className)
                             val decoration = repository?.decoration(app.packageName + "/" + app.className)
                             val output = when {
@@ -504,22 +518,29 @@ private fun PreviewGrid(title: String, previews: List<Preview>) {
 
 private fun loadApps(context: Context): List<AppRow> {
     val pm = context.packageManager
-    val installed = if (android.os.Build.VERSION.SDK_INT >= 33)
-        pm.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0))
-    else {
-        @Suppress("DEPRECATION")
-        pm.getInstalledApplications(0)
-    }
-    return installed.asSequence()
-        .filter { info ->
+    val launcherApps = context.getSystemService(LauncherApps::class.java)
+    val density = context.getSystemService(android.app.ActivityManager::class.java).launcherLargeIconDensity
+    val dynamicIcons = DynamicAppIcons(pm, density)
+    return launcherApps.getActivityList(null, Process.myUserHandle())
+        .asSequence()
+        .filter { activity ->
+            val info = activity.applicationInfo
             info.packageName != context.packageName &&
                 info.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0
         }
-        .map { info ->
-            val launch = pm.getLaunchIntentForPackage(info.packageName)
-            AppRow(pm.getApplicationLabel(info).toString(), info.packageName, info, launch?.component?.className.orEmpty())
+        .map { activity ->
+            val info = activity.applicationInfo
+            AppRow(
+                activity.label?.toString() ?: pm.getApplicationLabel(info).toString(),
+                info.packageName,
+                info,
+                activity.componentName.className,
+                activity,
+                dynamicIcons
+            )
         }
-        .sortedBy { it.label.lowercase() }.toList()
+        .sortedBy { it.label.lowercase() }
+        .toList()
 }
 
 private fun inspect(
@@ -629,7 +650,7 @@ private fun inspect(
     val density = context.resources.displayMetrics
     val adaptive = pm.getApplicationIcon(app.info) as? AdaptiveIconDrawable
     val adaptiveDiagnostics = adaptive?.let { inspectAdaptiveIcon(it, context.resources) }
-    val classifier = IconRenderer(context).inspectLegacyKind(pm.getApplicationIcon(app.info))
+    val classifier = IconRenderer(context).inspectLegacyKind(app.sourceDrawable())
     val silhouette = SilhouetteMask.of(pixels, source.width, source.height)
     val report = buildString {
         appendLine("IconViewer / Supernova renderer diagnostic report")
