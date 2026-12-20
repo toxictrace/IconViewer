@@ -10,10 +10,7 @@ import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
-import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
-import android.graphics.drawable.DrawableWrapper
-import android.graphics.drawable.LayerDrawable
 import kotlin.math.roundToInt
 import android.util.DisplayMetrics
 import android.util.TypedValue
@@ -374,42 +371,60 @@ class IconPackRepository(private val context: Context) {
         val resources = packResources ?: return null
         val drawableName = drawableFor(componentMap, packageFallback, packageName, className)
             ?: return null
-        val mappedDrawable = drawableByName(drawableName, resources) ?: return null
-        return foregroundLayer(mappedDrawable, resources)
+        val drawableId = loadedIds?.get(drawableName)
+            ?: resources.getIdentifier(drawableName, "drawable", loadedPackage)
+        if (drawableId == 0) return null
+        val foregroundId = foregroundResourceId(resources, drawableId) ?: return null
+        return decode(resources, foregroundId)
     }
 
-    // Return only a layer explicitly identified as the foreground by the
-    // pack's drawable structure. A complete drawable is never treated as
-    // foreground, and layer order is never used to guess its role.
-    private fun foregroundLayer(drawable: Drawable, resources: Resources): Drawable? =
-        when (drawable) {
-            is AdaptiveIconDrawable -> drawable.foreground?.let { resolveForegroundChild(it, resources) }
-            is DrawableWrapper -> drawable.drawable?.let { foregroundLayer(it, resources) }
-            is LayerDrawable -> foregroundIndex(drawable, resources)?.let {
-                resolveForegroundChild(drawable.getDrawable(it), resources)
+    // Resolve only an explicitly declared foreground resource.
+    // Flat bitmap icons have no separable foreground resource and return null.
+    private fun foregroundResourceId(resources: Resources, drawableId: Int): Int? {
+        val value = TypedValue()
+        if (!runCatching { resources.getValue(drawableId, value, true) }.isSuccess ||
+            value.string?.toString()?.endsWith(".xml") != true
+        ) return null
+
+        val androidNamespace = "http://schemas.android.com/apk/res/android"
+        return runCatching {
+            resources.getXml(drawableId).use { parser ->
+                var root: String? = null
+                var rootDepth = -1
+                while (parser.next() != XmlPullParser.END_DOCUMENT) {
+                    if (parser.eventType != XmlPullParser.START_TAG) continue
+                    if (root == null) {
+                        root = parser.name
+                        rootDepth = parser.depth
+                        continue
+                    }
+                    if (parser.depth != rootDepth + 1) continue
+
+                    val resourceId = when (root) {
+                        "adaptive-icon" -> {
+                            if (parser.name == "foreground") {
+                                parser.getAttributeResourceValue(androidNamespace, "drawable", 0)
+                            } else 0
+                        }
+                        "layer-list" -> {
+                            if (parser.name == "item") {
+                                val layerId = parser.getAttributeResourceValue(androidNamespace, "id", 0)
+                                val layerName = layerId.takeIf { it != 0 }?.let {
+                                    runCatching { resources.getResourceEntryName(it) }.getOrNull()
+                                }
+                                if (layerName == "foreground") {
+                                    parser.getAttributeResourceValue(androidNamespace, "drawable", 0)
+                                } else 0
+                            } else 0
+                        }
+                        else -> 0
+                    }
+                    if (resourceId != 0) return@use resourceId
+                }
+                null
             }
-            else -> null
-        }
-
-    private fun resolveForegroundChild(drawable: Drawable, resources: Resources): Drawable =
-        when (drawable) {
-            is AdaptiveIconDrawable -> drawable.foreground?.let { resolveForegroundChild(it, resources) } ?: drawable
-            is DrawableWrapper -> drawable.drawable?.let { child ->
-                foregroundLayer(child, resources)?.let { resolveForegroundChild(it, resources) } ?: drawable
-            } ?: drawable
-            is LayerDrawable -> foregroundIndex(drawable, resources)?.let {
-                resolveForegroundChild(drawable.getDrawable(it), resources)
-            } ?: drawable
-            else -> drawable
-        }
-
-    private fun foregroundIndex(drawable: LayerDrawable, resources: Resources): Int? =
-        (0 until drawable.numberOfLayers).firstOrNull { index ->
-            val layerId = drawable.getId(index)
-            layerId != 0 && runCatching {
-                resources.getResourceEntryName(layerId) == "foreground"
-            }.getOrDefault(false)
-        }
+        }.getOrNull()
+    }
 
     fun hasCalendar(packageName: String, className: String): Boolean =
         calendarMap.containsKey("$packageName/$className")
