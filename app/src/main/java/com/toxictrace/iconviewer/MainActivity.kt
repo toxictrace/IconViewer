@@ -172,6 +172,12 @@ private fun IconViewer() {
                             layerPreviews[CompositionLayer.BACKGROUND] = layers.background
                             layerPreviews[CompositionLayer.FOREGROUND] = layers.foreground
                         }
+                    } else {
+                        layerPreviews[CompositionLayer.FOREGROUND] = drawDrawableAtDiagnosticSize(
+                            source,
+                            engine.iconSizePx,
+                            context.resources.displayMetrics.densityDpi
+                        )
                     }
                     decoration?.backs?.firstOrNull()?.drawable?.let {
                         layerPreviews[CompositionLayer.ICON_BACK] = drawableBitmap(it)
