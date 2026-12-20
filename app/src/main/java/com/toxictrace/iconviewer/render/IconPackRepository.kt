@@ -437,7 +437,7 @@ class IconPackRepository(private val context: Context) {
     // Extracts only explicitly identified layers from drawable objects and their XML resource graph.
     // A layer's position is never used to infer its meaning.
     private fun extractNamedLayers(resources: Resources, drawableId: Int): ExtractedDrawableLayers? {
-        val visited = HashSet<Int>()
+        val visited = HashSet<Pair<Int, String?>>()
 
         fun resourceEntryName(id: Int): String? =
             if (id == 0) null else runCatching { resources.getResourceEntryName(id) }.getOrNull()
@@ -506,7 +506,7 @@ class IconPackRepository(private val context: Context) {
         }
 
         fun visitResource(id: Int, inheritedRole: String?, depth: Int): ExtractedDrawableLayers {
-            if (id == 0 || depth > 16 || !visited.add(id)) return ExtractedDrawableLayers()
+            if (id == 0 || depth > 16 || !visited.add(id to inheritedRole)) return ExtractedDrawableLayers()
             val drawable = decode(resources, id) ?: return ExtractedDrawableLayers()
             var result = visitDrawable(drawable, depth)
             if (inheritedRole != null) result = assign(result, inheritedRole, drawable)
@@ -532,7 +532,7 @@ class IconPackRepository(private val context: Context) {
                             val attributeId = parser.getAttributeResourceValue(index, 0)
                             when (attributeName) {
                                 "id" -> itemRole = role(resourceEntryName(attributeId)) ?: itemRole
-                                "drawable", "src", "foreground", "background", "monochrome" -> {
+                                "drawable", "src", "foreground", "background", "monochrome", "mask", "iconback", "iconmask", "iconupon" -> {
                                     if (attributeId != 0) {
                                         referencedId = attributeId
                                         referenceRole = role(attributeName) ?: itemRole
