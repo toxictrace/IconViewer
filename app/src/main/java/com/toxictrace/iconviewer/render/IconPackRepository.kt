@@ -378,13 +378,12 @@ class IconPackRepository(private val context: Context) {
         return decode(resources, foregroundId)
     }
 
-    // Resolve only an explicitly declared foreground resource.
-    // Flat bitmap icons have no separable foreground resource and return null.
+    // appfilter drawable entries are the pack's icon artwork.
+    // Container drawables expose their foreground only through an explicit layer declaration.
     private fun foregroundResourceId(resources: Resources, drawableId: Int): Int? {
         val value = TypedValue()
-        if (!runCatching { resources.getValue(drawableId, value, true) }.isSuccess ||
-            value.string?.toString()?.endsWith(".xml") != true
-        ) return null
+        if (!runCatching { resources.getValue(drawableId, value, true) }.isSuccess) return null
+        if (value.string?.toString()?.endsWith(".xml") != true) return drawableId
 
         val androidNamespace = "http://schemas.android.com/apk/res/android"
         return runCatching {
@@ -396,27 +395,24 @@ class IconPackRepository(private val context: Context) {
                     if (root == null) {
                         root = parser.name
                         rootDepth = parser.depth
+                        if (root != "adaptive-icon" && root != "layer-list") return@use drawableId
                         continue
                     }
                     if (parser.depth != rootDepth + 1) continue
 
                     val resourceId = when (root) {
-                        "adaptive-icon" -> {
-                            if (parser.name == "foreground") {
+                        "adaptive-icon" -> if (parser.name == "foreground") {
+                            parser.getAttributeResourceValue(androidNamespace, "drawable", 0)
+                        } else 0
+                        "layer-list" -> if (parser.name == "item") {
+                            val layerId = parser.getAttributeResourceValue(androidNamespace, "id", 0)
+                            val layerName = layerId.takeIf { it != 0 }?.let {
+                                runCatching { resources.getResourceEntryName(it) }.getOrNull()
+                            }
+                            if (layerName == "foreground") {
                                 parser.getAttributeResourceValue(androidNamespace, "drawable", 0)
                             } else 0
-                        }
-                        "layer-list" -> {
-                            if (parser.name == "item") {
-                                val layerId = parser.getAttributeResourceValue(androidNamespace, "id", 0)
-                                val layerName = layerId.takeIf { it != 0 }?.let {
-                                    runCatching { resources.getResourceEntryName(it) }.getOrNull()
-                                }
-                                if (layerName == "foreground") {
-                                    parser.getAttributeResourceValue(androidNamespace, "drawable", 0)
-                                } else 0
-                            } else 0
-                        }
+                        } else 0
                         else -> 0
                     }
                     if (resourceId != 0) return@use resourceId
