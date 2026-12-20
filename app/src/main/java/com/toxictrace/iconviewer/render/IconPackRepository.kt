@@ -39,8 +39,8 @@ data class IconPackLayers(
     val monochrome: Drawable? = null
 ) {
     val decoration: IconPackDecoration?
-        get() = if (iconBack.isEmpty() && iconMask == null && iconUpon == null) null
-        else IconPackDecoration(iconBack, iconMask, iconUpon, scale)
+        get() = if (iconBack.isEmpty() && iconMask == null && iconUpon == null && adaptiveBackground == null) null
+        else IconPackDecoration(iconBack, iconMask, iconUpon, scale, adaptiveBackground)
 }
 
 // Parses the de-facto Apex/ADW icon pack format: appfilter.xml maps a
@@ -714,5 +714,6 @@ data class IconPackDecoration(
     val backs: List<IconPackBack>,
     val mask: Drawable?,
     val upon: Drawable?,
-    val scale: Float
+    val scale: Float,
+    val adaptiveBackground: Drawable? = null
 )
