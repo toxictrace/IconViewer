@@ -1054,9 +1054,9 @@ class IconRenderer(context: Context) {
 
         // Mapped appfilter entries are already the pack's foreground resource.
         // Keep them intact; only generated pack icons use synthesized composition.
-        val synthesizeMissingBack = false
+        val synthesizeMissingBack = !generatedPack && firstBack == null
         val useGeneratedComposition = generatedPack
-        val sourceBitmap = if (generatedPack) {
+        val sourceBitmap = if (generatedPack || synthesizeMissingBack) {
             createBitmap(size, size).also { bitmap ->
                 val oldBounds = Rect(source.bounds)
                 try {
