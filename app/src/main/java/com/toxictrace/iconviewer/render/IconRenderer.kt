@@ -1908,8 +1908,9 @@ class IconRenderer(context: Context) {
             is LayerDrawable -> {
                 val indices = (0 until drawable.numberOfLayers).toList()
                 val adaptive = indices.filter { containsAdaptiveIcon(drawable.getDrawable(it)) }
+                val foregroundId = resources.getIdentifier("foreground", "id", "android")
                 val foreground = indices.filter {
-                    drawable.getId(it) == android.R.id.foreground
+                    foregroundId != 0 && drawable.getId(it) == foregroundId
                 }
                 val background = indices.filter {
                     drawable.getId(it) == android.R.id.background
