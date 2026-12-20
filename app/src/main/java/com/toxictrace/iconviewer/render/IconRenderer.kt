@@ -1198,13 +1198,13 @@ class IconRenderer(context: Context) {
                             }
                         }
                         val packBack = firstBack
-                        if (packBack != null && packBack.drawable !== adaptiveBackground) {
-                            val oldBounds = Rect(packBack.drawable.bounds)
+                        if (packBack != null && packBack !== adaptiveBackground) {
+                            val oldBounds = Rect(packBack.bounds)
                             try {
-                                packBack.drawable.setBounds(0, 0, size, size)
-                                packBack.drawable.draw(backCanvas)
+                                packBack.setBounds(0, 0, size, size)
+                                packBack.draw(backCanvas)
                             } finally {
-                                packBack.drawable.bounds = oldBounds
+                                packBack.bounds = oldBounds
                             }
                         }
                     }
