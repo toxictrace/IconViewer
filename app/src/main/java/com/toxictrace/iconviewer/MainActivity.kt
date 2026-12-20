@@ -29,6 +29,11 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Assessment
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -140,7 +145,15 @@ private fun IconViewer() {
                     val decoration = repository?.decoration(app.packageName + "/" + app.className)
                     val themedIcon = repository?.themedIcon(app.packageName, app.className)
                     val engine = IconRenderer(context).apply { reshapeLegacy = reshape; this.glass = glass; this.shadow = shadow }
-                    val output = engine.renderComposition(themedIcon ?: app.sourceDrawable(), if (themedIcon != null) null else decoration, shape, custom, compositionConfig)
+                    val output = engine.renderComposition(
+                        themedIcon ?: app.sourceDrawable(),
+                        if (themedIcon != null) null else decoration,
+                        shape,
+                        custom,
+                        compositionConfig,
+                        isThemedIcon = themedIcon != null,
+                        packSelected = repository != null
+                    )
                     IconRenderer.bitmapOf(output) ?: drawableBitmap(output)
                 }
             }
@@ -171,7 +184,9 @@ private fun IconViewer() {
                                     if (themedIcon != null) null else decoration,
                                     shape,
                                     custom,
-                                    savedComposition
+                                    savedComposition,
+                                    isThemedIcon = themedIcon != null,
+                                    packSelected = repository != null
                                 )
                             } else when {
                                 repository == null -> if (glass == IconGlass.OFF) {
@@ -234,12 +249,26 @@ private fun IconViewer() {
                 }
             },
             navigationIcon = {
-                if (selected != null) TextButton(onClick = { selected = null }) { Text("Назад") }
+                if (selected != null) {
+                    IconButton(onClick = { selected = null }) {
+                        Icon(Icons.Filled.ArrowBack, contentDescription = "Назад")
+                    }
+                }
             },
             actions = {
-                inspection?.let { TextButton(onClick = { selectedReportSections = emptySet(); showReportDialog = true }) { Text("Отчёт") } }
-                if (selected != null) TextButton(onClick = { showCompositionEditor = true }) { Text("Алгоритм") }
-                TextButton(onClick = { showSettings = true }) { Text("Настройки") }
+                inspection?.let {
+                    IconButton(onClick = { selectedReportSections = emptySet(); showReportDialog = true }) {
+                        Icon(Icons.Filled.Assessment, contentDescription = "Отчёт")
+                    }
+                }
+                if (selected != null) {
+                    IconButton(onClick = { showCompositionEditor = true }) {
+                        Icon(Icons.Filled.Edit, contentDescription = "Редактирование композиции")
+                    }
+                }
+                IconButton(onClick = { showSettings = true }) {
+                    Icon(Icons.Filled.Settings, contentDescription = "Настройки")
+                }
             }
         )
     }) { padding ->

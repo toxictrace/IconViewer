@@ -1,24 +1,36 @@
 package com.toxictrace.iconviewer
 
 import android.graphics.Bitmap
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.toxictrace.iconviewer.render.CompositionLayer
 import com.toxictrace.iconviewer.render.IconCompositionConfig
 import com.toxictrace.iconviewer.render.LayerAdjustment
-import kotlin.math.abs
 
 @Composable
 fun IconCompositionEditor(
@@ -32,52 +44,130 @@ fun IconCompositionEditor(
     onClose: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    var draggingLayer by remember { mutableStateOf<CompositionLayer?>(null) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
+
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Редактор композиции", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Text(appLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(
+                Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onClose) {
+                    Icon(Icons.Filled.ArrowBack, contentDescription = "Назад")
                 }
-                TextButton(onClick = onClose) { Text("Закрыть") }
-            }
-            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                Row(Modifier.fillMaxWidth().height(174.dp).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text("Результат", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Text("Предпросмотр закреплён", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("${config.order.size} этапов", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                    }
-                    Box(Modifier.size(136.dp), contentAlignment = Alignment.Center) {
-                        if (preview != null) Image(preview.asImageBitmap(), "Предпросмотр композиции", Modifier.fillMaxSize())
-                        else CircularProgressIndicator()
-                    }
-                }
-            }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Слои", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text("Долгое нажатие и перетаскивание меняют отрисовку", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Редактирование", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Text(appLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Box {
-                    TextButton(onClick = { menuExpanded = true }) { Text("Действия ▾") }
+                    IconButton(onClick = { menuExpanded = true }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "Действия")
+                    }
                     DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                        DropdownMenuItem(text = { Text("Сбросить композицию") }, onClick = { menuExpanded = false; onReset() })
+                        DropdownMenuItem(
+                            text = { Text("Сбросить композицию") },
+                            leadingIcon = { Icon(Icons.Filled.RestartAlt, contentDescription = null) },
+                            onClick = { menuExpanded = false; draggingLayer = null; dragOffset = 0f; onReset() }
+                        )
                     }
                 }
             }
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                config.order.forEachIndexed { index, layer ->
-                    LayerEditorCard(layer, index, config.adjustment(layer), { onChange(config.update(layer, it)) }) { target ->
-                        onChange(config.moveTo(layer, target))
+
+            Card(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().height(124.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Предпросмотр", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text("\${config.order.size} слоёв", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Box(Modifier.size(104.dp), contentAlignment = Alignment.Center) {
+                        if (preview != null) {
+                            Image(preview.asImageBitmap(), "Предпросмотр композиции", Modifier.fillMaxSize())
+                        } else {
+                            CircularProgressIndicator()
+                        }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
             }
-            Surface(tonalElevation = 4.dp) {
-                Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(onClick = onSaveForApp, modifier = Modifier.weight(1f)) { Text("Для этой иконки") }
-                    Button(onClick = onApplyToAll, modifier = Modifier.weight(1f)) { Text("Для всех") }
+
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Слои", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text("Удерживайте значок и перетащите слой", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                itemsIndexed(config.order, key = { _, layer -> layer }) { index, layer ->
+                    LayerEditorCard(
+                        layer = layer,
+                        index = index,
+                        value = config.adjustment(layer),
+                        isDragging = draggingLayer == layer,
+                        dragOffset = dragOffset,
+                        onValueChange = { onChange(config.update(layer, it)) },
+                        onDragStart = { draggingLayer = layer; dragOffset = 0f },
+                        onDrag = { delta ->
+                            if (draggingLayer == layer) {
+                                dragOffset += delta
+                                val threshold = with(density) { 112.dp.toPx() }
+                                val currentIndex = config.order.indexOf(layer)
+                                when {
+                                    dragOffset > threshold && currentIndex < config.order.lastIndex -> {
+                                        onChange(config.moveTo(layer, currentIndex + 1))
+                                        dragOffset -= threshold
+                                    }
+                                    dragOffset < -threshold && currentIndex > 0 -> {
+                                        onChange(config.moveTo(layer, currentIndex - 1))
+                                        dragOffset += threshold
+                                    }
+                                    currentIndex == 0 && dragOffset < 0f -> dragOffset = 0f
+                                    currentIndex == config.order.lastIndex && dragOffset > 0f -> dragOffset = 0f
+                                }
+                            }
+                        },
+                        onDragEnd = { draggingLayer = null; dragOffset = 0f }
+                    )
+                }
+            }
+
+            Surface(tonalElevation = 3.dp) {
+                Row(
+                    Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onSaveForApp,
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+                    ) {
+                        Icon(Icons.Filled.Save, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Для приложения")
+                    }
+                    Button(
+                        onClick = onApplyToAll,
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+                    ) {
+                        Icon(Icons.Filled.DoneAll, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Для всех")
+                    }
                 }
             }
         }
@@ -85,7 +175,17 @@ fun IconCompositionEditor(
 }
 
 @Composable
-private fun LayerEditorCard(layer: CompositionLayer, index: Int, value: LayerAdjustment, onValueChange: (LayerAdjustment) -> Unit, onMove: (Int) -> Unit) {
+private fun LayerEditorCard(
+    layer: CompositionLayer,
+    index: Int,
+    value: LayerAdjustment,
+    isDragging: Boolean,
+    dragOffset: Float,
+    onValueChange: (LayerAdjustment) -> Unit,
+    onDragStart: () -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: () -> Unit
+) {
     val title = when (layer) {
         CompositionLayer.ICON_BACK -> "IconBack"
         CompositionLayer.FOREGROUND -> "Foreground"
@@ -94,33 +194,64 @@ private fun LayerEditorCard(layer: CompositionLayer, index: Int, value: LayerAdj
         CompositionLayer.ICON_UPON -> "IconUpon"
     }
     val subtitle = when (layer) {
-        CompositionLayer.ICON_BACK -> "Фоновый слой пакета"
+        CompositionLayer.ICON_BACK -> "Фон иконпака"
         CompositionLayer.FOREGROUND -> "Изображение приложения"
-        CompositionLayer.ICON_MASK -> "Маска пакета"
-        CompositionLayer.SHAPE_CROP -> "Граница выбранной формы"
-        CompositionLayer.ICON_UPON -> "Верхний слой пакета"
+        CompositionLayer.ICON_MASK -> "Маска иконпака"
+        CompositionLayer.SHAPE_CROP -> "Выбранная форма"
+        CompositionLayer.ICON_UPON -> "Верхний слой иконпака"
     }
-    val density = LocalDensity.current
-    Card(Modifier.fillMaxWidth().pointerInput(layer, index) {
-        var distance = 0f
-        detectDragGesturesAfterLongPress(onDragEnd = { distance = 0f }, onDragCancel = { distance = 0f }) { change, amount ->
-            change.consume()
-            distance += amount.y
-            val threshold = with(density) { 44.dp.toPx() }
-            if (abs(distance) >= threshold) {
-                onMove((index + if (distance > 0f) 1 else -1).coerceIn(0, 4))
-                distance = 0f
+    val latestDragStart by rememberUpdatedState(onDragStart)
+    val latestDrag by rememberUpdatedState(onDrag)
+    val latestDragEnd by rememberUpdatedState(onDragEnd)
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize()
+            .graphicsLayer {
+                translationY = if (isDragging) dragOffset else 0f
+                shadowElevation = if (isDragging) 18.dp.toPx() else 1.dp.toPx()
+                scaleX = if (isDragging) 1.015f else 1f
+                scaleY = if (isDragging) 1.015f else 1f
             }
-        }
-    }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            .zIndex(if (isDragging) 1f else 0f)
+            .pointerInput(layer) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { latestDragStart() },
+                    onDragEnd = { latestDragEnd() },
+                    onDragCancel = { latestDragEnd() }
+                ) { change, amount ->
+                    change.consume()
+                    latestDrag(amount.y)
+                }
+            },
+        colors = CardDefaults.cardColors(
+            containerColor = if (isDragging) MaterialTheme.colorScheme.secondaryContainer
+            else MaterialTheme.colorScheme.surfaceContainer
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isDragging) 8.dp else 1.dp),
+        shape = MaterialTheme.shapes.large
+    ) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("⠿", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
-                Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Icon(
+                    Icons.Filled.DragHandle,
+                    contentDescription = "Перетащить слой",
+                    tint = if (isDragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(28.dp)
+                )
+                Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text("#${index + 1}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                    Text(
+                        "\${index + 1}",
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
                 Switch(checked = value.enabled, onCheckedChange = { onValueChange(value.copy(enabled = it)) })
             }
             if (value.enabled) {
@@ -133,14 +264,26 @@ private fun LayerEditorCard(layer: CompositionLayer, index: Int, value: LayerAdj
 }
 
 @Composable
-private fun AdjustmentControl(title: String, value: Float, minimum: Float, maximum: Float, suffix: String, onChange: (Float) -> Unit, multiplier: Int = 100) {
+private fun AdjustmentControl(
+    title: String,
+    value: Float,
+    minimum: Float,
+    maximum: Float,
+    suffix: String,
+    onChange: (Float) -> Unit,
+    multiplier: Int = 100
+) {
     val display = (value * multiplier).toInt()
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-            IconButton(onClick = { onChange((value - 0.01f).coerceIn(minimum, maximum)) }) { Text("−") }
-            Text("$display$suffix", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-            IconButton(onClick = { onChange((value + 0.01f).coerceIn(minimum, maximum)) }) { Text("+") }
+            IconButton(onClick = { onChange((value - 0.01f).coerceIn(minimum, maximum)) }) {
+                Icon(Icons.Filled.Remove, contentDescription = "Уменьшить")
+            }
+            Text("\${display}\${suffix}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            IconButton(onClick = { onChange((value + 0.01f).coerceIn(minimum, maximum)) }) {
+                Icon(Icons.Filled.Add, contentDescription = "Увеличить")
+            }
         }
         Slider(value = value, onValueChange = onChange, valueRange = minimum..maximum)
     }
