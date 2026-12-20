@@ -1219,7 +1219,7 @@ class IconRenderer(context: Context) {
 
         sourceBitmap?.recycle()
         foregroundBitmap?.recycle()
-        return if (shadow) withShadow(output, if (generatedPack && usesSystemPackBack) null else platePath)
+        return if (shadow) withShadow(output, if (generatedPack && (usesSystemPackBack || usesPackMask)) null else platePath)
             else output.toDrawable(resources)
     }
 
