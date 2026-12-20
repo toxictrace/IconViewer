@@ -1061,17 +1061,47 @@ class IconRenderer(context: Context) {
                 val oldBounds = Rect(source.bounds)
                 try {
                     source.setBounds(0, 0, size, size)
-                    val sourceCanvas = Canvas(bitmap)
-                    if (synthesizeMissingBack) {
-                        drawDrawableForegroundWithoutAdaptiveMask(sourceCanvas, source)
-                    } else {
-                        drawDrawableWithoutAdaptiveMask(sourceCanvas, source)
-                    }
+                    drawDrawableWithoutAdaptiveMask(Canvas(bitmap), source)
                 } finally {
                     source.bounds = oldBounds
                 }
             }
         } else null
+        val foregroundSourceBitmap = when {
+            generatedPack -> sourceBitmap
+            synthesizeMissingBack -> createBitmap(size, size).also { bitmap ->
+                val oldBounds = Rect(source.bounds)
+                try {
+                    source.setBounds(0, 0, size, size)
+                    val foregroundCanvas = Canvas(bitmap)
+                    if (containsAdaptiveIcon(source) || containsDrawableBackground(source)) {
+                        drawDrawableForegroundWithoutAdaptiveMask(foregroundCanvas, source)
+                    } else {
+                        drawDrawableWithoutAdaptiveMask(foregroundCanvas, source)
+                        val pixels = IntArray(size * size)
+                        bitmap.getPixels(pixels, 0, size, 0, 0, size, size)
+                        val content = BakedBacking.contentBounds(pixels, size)
+                            ?.takeIf { PictureFrame.solid(pixels, size) }
+                        val candidate = pixels.copyOf()
+                        val cleared = content?.let { box ->
+                            BakedBacking.clear(candidate, size)?.takeIf {
+                                BakedBacking.spans(
+                                    it,
+                                    box,
+                                    (size * BakedBacking.TILE_SLACK).roundToInt()
+                                )
+                            }
+                        }
+                        if (cleared != null) {
+                            bitmap.setPixels(candidate, 0, size, 0, 0, size, size)
+                        }
+                    }
+                } finally {
+                    source.bounds = oldBounds
+                }
+            }
+            else -> null
+        }
         val plateColor = sourceBitmap?.let(::legacyPlateColor) ?: Color.TRANSPARENT
         val packScale = decoration?.scale?.takeIf { it > 0f } ?: 1f
         val foregroundBounds = if (usesPackMask) systemMask else platePath
@@ -1083,7 +1113,7 @@ class IconRenderer(context: Context) {
                 size
             )
         )
-        val foregroundBitmap = sourceBitmap?.let { sourceArt ->
+        val foregroundBitmap = foregroundSourceBitmap?.let { sourceArt ->
             createBitmap(size, size).also { bitmap ->
                 val circle = Path().apply {
                     addCircle(size / 2f, size / 2f, size * circleFraction / 2f, Path.Direction.CW)
@@ -1262,6 +1292,7 @@ class IconRenderer(context: Context) {
             }
         }
 
+        if (foregroundSourceBitmap !== sourceBitmap) foregroundSourceBitmap?.recycle()
         sourceBitmap?.recycle()
         foregroundBitmap?.recycle()
         return if (shadow) withShadow(output, if (generatedPack && (usesSystemPackBack || usesPackMask)) null else platePath)
@@ -1747,15 +1778,7 @@ class IconRenderer(context: Context) {
             return
         }
         if (hasBack) {
-            val drawnSize = (iconSizePx * packScale.coerceIn(0.3f, 1f)).roundToInt()
-            val offset = (iconSizePx - drawnSize) / 2
-            val oldBounds = Rect(source.bounds)
-            try {
-                source.setBounds(offset, offset, offset + drawnSize, offset + drawnSize)
-                drawDrawableForegroundWithoutAdaptiveMask(canvas, source)
-            } finally {
-                source.bounds = oldBounds
-            }
+            drawBase(canvas, source, packScale, hasBack = true)
             return
         }
         val drawnSize = (iconSizePx * LEGACY_SHAPE_FILL).roundToInt()
