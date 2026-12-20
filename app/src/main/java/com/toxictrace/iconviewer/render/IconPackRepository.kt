@@ -27,6 +27,20 @@ data class IconPackBack(
     val color: Int?
 )
 
+/** Four independent resources read from the active icon pack. */
+data class IconPackLayers(
+    val foreground: Drawable?,
+    val iconBack: List<IconPackBack>,
+    val iconMask: Drawable?,
+    val iconUpon: Drawable?,
+    val scale: Float,
+    val hasMappedIcon: Boolean
+) {
+    val decoration: IconPackDecoration?
+        get() = if (iconBack.isEmpty() && iconMask == null && iconUpon == null) null
+        else IconPackDecoration(iconBack, iconMask, iconUpon, scale)
+}
+
 // Parses the de-facto Apex/ADW icon pack format: appfilter.xml maps a
 // flattened ComponentName to a drawable name inside the pack's resources.
 class IconPackRepository(private val context: Context) {
@@ -367,16 +381,35 @@ class IconPackRepository(private val context: Context) {
     private fun changesByNight(drawable: Drawable): Boolean =
         drawable.changingConfigurations and ActivityInfo.CONFIG_UI_MODE != 0
 
-    fun themedIcon(packageName: String, className: String): Drawable? {
+    fun iconLayers(packageName: String, className: String): IconPackLayers? {
         val resources = packResources ?: return null
+        val component = "$packageName/$className"
         val drawableName = drawableFor(componentMap, packageFallback, packageName, className)
-            ?: return null
-        val drawableId = loadedIds?.get(drawableName)
-            ?: resources.getIdentifier(drawableName, "drawable", loadedPackage)
-        if (drawableId == 0) return null
-        val foregroundId = foregroundResourceId(resources, drawableId) ?: return null
-        return decode(resources, foregroundId)
+        val foreground = drawableName?.let { name ->
+            val drawableId = loadedIds?.get(name)
+                ?: resources.getIdentifier(name, "drawable", loadedPackage)
+            if (drawableId == 0) null
+            else foregroundResourceId(resources, drawableId)?.let { decode(resources, it) }
+        }
+        fun selected(drawables: List<Drawable>): Drawable? = when {
+            drawables.isEmpty() -> null
+            else -> drawables[stableIndex(component, drawables.size)]
+        }
+        if (foreground == null && backCandidates.isEmpty() &&
+            maskDrawables.isEmpty() && uponDrawables.isEmpty()
+        ) return null
+        return IconPackLayers(
+            foreground = foreground,
+            iconBack = backCandidates,
+            iconMask = selected(maskDrawables),
+            iconUpon = selected(uponDrawables),
+            scale = iconScale,
+            hasMappedIcon = drawableName != null
+        )
     }
+
+    fun themedIcon(packageName: String, className: String): Drawable? =
+        iconLayers(packageName, className)?.foreground
 
     // appfilter drawable entries are the pack's icon artwork.
     // Container drawables expose their foreground only through an explicit layer declaration.

@@ -163,9 +163,12 @@ private fun IconViewer() {
             val rendered = withContext(Dispatchers.Default) {
                 runCatching {
                     val repository = selectedPack?.let { pack -> com.toxictrace.iconviewer.render.IconPackRepository(context).also { it.load(pack.packageName) } }
-                    val decoration = repository?.decoration(app.packageName + "/" + app.className)
-                    val themedIcon = repository?.themedIcon(app.packageName, app.className)
-                    val source = themedIcon ?: app.sourceDrawable()
+                    val packLayers = repository?.iconLayers(app.packageName, app.className)
+                    val decoration = packLayers?.decoration
+                    val themedIcon = packLayers?.foreground
+                    val source = themedIcon ?: if (packLayers?.hasMappedIcon == true) {
+                        android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+                    } else app.sourceDrawable()
                     val engine = IconRenderer(context).apply { reshapeLegacy = reshape; this.glass = glass; this.shadow = shadow }
                     val output = engine.renderComposition(
                         source,
@@ -173,7 +176,7 @@ private fun IconViewer() {
                         shape,
                         custom,
                         compositionConfig,
-                        isThemedIcon = themedIcon != null,
+                        isThemedIcon = packLayers?.hasMappedIcon == true,
                         packSelected = repository != null
                     )
                     val layerBitmaps = if (themedIcon != null) {
@@ -215,9 +218,12 @@ private fun IconViewer() {
                     val renderer = IconRenderer(context).apply { reshapeLegacy = reshape; this.glass = glass; this.shadow = shadow }
                     apps.map { app ->
                         val bitmap = runCatching {
-                            val themedIcon = repository?.themedIcon(app.packageName, app.className)
-                            val source = themedIcon ?: app.sourceDrawable()
-                            val decoration = repository?.decoration(app.packageName + "/" + app.className)
+                            val packLayers = repository?.iconLayers(app.packageName, app.className)
+                            val themedIcon = packLayers?.foreground
+                            val source = themedIcon ?: if (packLayers?.hasMappedIcon == true) {
+                        android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+                    } else app.sourceDrawable()
+                            val decoration = packLayers?.decoration
                             val savedComposition = compositionPrefs.getString("app:${app.packageName}/${app.className}", null)
                                 ?.let { IconCompositionConfig.decode(it) }
                                 ?: compositionPrefs.getString("all", null)?.let { IconCompositionConfig.decode(it) }
@@ -228,7 +234,7 @@ private fun IconViewer() {
                                     shape,
                                     custom,
                                     savedComposition ?: IconCompositionConfig.defaults(),
-                                    isThemedIcon = themedIcon != null,
+                                    isThemedIcon = packLayers?.hasMappedIcon == true,
                                     packSelected = true
                                 )
                                 savedComposition != null -> renderer.renderComposition(
@@ -666,16 +672,19 @@ private fun inspect(
             this.glass = glass
             this.shadow = shadow
         }
-        val themedIcon = packRepository?.themedIcon(app.packageName, app.className)
-        val source = themedIcon ?: app.sourceDrawable()
-        val decoration = packRepository?.decoration(packComponent)
+        val packLayers = packRepository?.iconLayers(app.packageName, app.className)
+        val themedIcon = packLayers?.foreground
+        val source = themedIcon ?: if (packLayers?.hasMappedIcon == true) {
+                        android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+                    } else app.sourceDrawable()
+        val decoration = packLayers?.decoration
         val output = engine.renderComposition(
             source,
             decoration,
             shape,
             custom,
             compositionConfig,
-            isThemedIcon = themedIcon != null,
+            isThemedIcon = packLayers?.hasMappedIcon == true,
             packSelected = packRepository != null
         )
         return IconRenderer.bitmapOf(output) ?: drawableBitmap(output)
@@ -683,7 +692,7 @@ private fun inspect(
     val shapes = iconShapes.map { Preview(it.name, "Форма маски", render(it, selectedLegacy, selectedGlass)) }
     val legacy = legacyModes.map { Preview(it.name, "Форма: ${selectedShape.name}", render(selectedShape, it, IconGlass.OFF)) }
     val glass = glassModes.map { Preview(it.name, "Legacy: ${selectedLegacy.name}", render(selectedShape, selectedLegacy, it)) }
-    val packSourceDrawable = packRepository?.themedIcon(app.packageName, app.className)
+    val packSourceDrawable = packRepository?.iconLayers(app.packageName, app.className)?.foreground
     val packSourceBitmap = packSourceDrawable?.let(::drawableBitmap)
     val packSourcePreview = packSourceBitmap?.let { bitmap ->
         val bounds = alphaBounds(bitmap)
@@ -705,20 +714,23 @@ private fun inspect(
     }
     val packPreviews = if (packRepository != null) {
         iconShapes.mapNotNull { form ->
-            val packIcon = packRepository.themedIcon(app.packageName, app.className)
-            val packDecoration = packRepository.decoration(packComponent)
+            val packLayers = packRepository.iconLayers(app.packageName, app.className)
+            val packIcon = packLayers?.foreground
+            val packDecoration = packLayers?.decoration
             val engine = IconRenderer(context).apply {
                 reshapeLegacy = selectedLegacy
                 this.glass = selectedGlass
                 this.shadow = shadow
             }
             val output = engine.renderComposition(
-                packIcon ?: app.sourceDrawable(),
+                packIcon ?: if (packLayers?.hasMappedIcon == true) {
+                    android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+                } else app.sourceDrawable(),
                 packDecoration,
                 form,
                 custom,
                 compositionConfig,
-                isThemedIcon = packIcon != null,
+                isThemedIcon = packLayers?.hasMappedIcon == true,
                 packSelected = true
             )
             output.let {
