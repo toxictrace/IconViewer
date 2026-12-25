@@ -957,14 +957,15 @@ class IconRenderer(context: Context) {
         customShape: CustomShapeSpec?,
         config: IconCompositionConfig,
         isThemedIcon: Boolean = false,
-        packSelected: Boolean = decoration != null
+        packSelected: Boolean = decoration != null,
+        mappedIcon: Boolean = false
     ): Drawable = renderLayerComposition(
         source,
         decoration,
         shape,
         customShape,
         config,
-        generatedPack = packSelected
+        generatedPack = packSelected && !mappedIcon
     )
 
     private fun renderLayerComposition(
@@ -976,7 +977,8 @@ class IconRenderer(context: Context) {
         generatedPack: Boolean
     ): Drawable {
         val size = iconSizePx
-        val shapePath = shape.pathFor(size.toFloat(), customShape)
+        val userShapePath = shape.pathFor(size.toFloat(), customShape)
+        val shapePath = userShapePath
             ?: glassPainter.systemMask(AdaptiveIconDrawable(Color.BLACK.toDrawable(), null), size)
         val output = createBitmap(size, size)
         val canvas = Canvas(output)
@@ -1077,7 +1079,25 @@ class IconRenderer(context: Context) {
                             val oldBounds = Rect(drawable.bounds)
                             try {
                                 drawable.setBounds(0, 0, size, size)
-                                drawable.draw(backCanvas)
+                                if (userShapePath == null) {
+                                    drawable.draw(backCanvas)
+                                } else {
+                                    val backBitmap = createBitmap(size, size)
+                                    drawable.draw(Canvas(backBitmap))
+                                    val coverScale = iconBackCoverScale(backBitmap, userShapePath, size)
+                                    val drawnSize = size * coverScale
+                                    val offset = (size - drawnSize) / 2f
+                                    backCanvas.save()
+                                    backCanvas.clipPath(userShapePath)
+                                    backCanvas.drawBitmap(
+                                        backBitmap,
+                                        null,
+                                        RectF(offset, offset, offset + drawnSize, offset + drawnSize),
+                                        Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                                    )
+                                    backCanvas.restore()
+                                    backBitmap.recycle()
+                                }
                             } finally {
                                 drawable.bounds = oldBounds
                             }
