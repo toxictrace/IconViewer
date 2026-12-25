@@ -165,33 +165,33 @@ private fun IconViewer() {
                     val decoration = repository?.decoration(app.packageName + "/" + app.className)
                     val themedIcon = repository?.themedIcon(app.packageName, app.className)
                     val source = themedIcon ?: app.sourceDrawable()
-                    val diagnosticSource = app.sourceDrawable()
+                    val renderDecoration = if (themedIcon != null) null else decoration
                     val engine = IconRenderer(context).apply { reshapeLegacy = reshape; this.glass = glass; this.shadow = shadow }
                     val layerPreviews = linkedMapOf<CompositionLayer, Bitmap>()
-                    if (diagnosticSource is AdaptiveIconDrawable) {
-                        extractAdaptiveIconLayerBitmaps(diagnosticSource, context.resources, engine.iconSizePx)?.let { layers ->
+                    if (source is AdaptiveIconDrawable) {
+                        extractAdaptiveIconLayerBitmaps(source, context.resources, engine.iconSizePx)?.let { layers ->
                             layerPreviews[CompositionLayer.BACKGROUND] = layers.background
                             layerPreviews[CompositionLayer.FOREGROUND] = layers.foreground
                         }
                     } else {
                         layerPreviews[CompositionLayer.FOREGROUND] = drawDrawableAtDiagnosticSize(
-                            diagnosticSource,
+                            source,
                             engine.iconSizePx,
                             context.resources.displayMetrics.densityDpi
                         )
                     }
-                    decoration?.backs?.firstOrNull()?.drawable?.let {
+                    renderDecoration?.backs?.firstOrNull()?.drawable?.let {
                         layerPreviews[CompositionLayer.ICON_BACK] = drawableBitmap(it)
                     }
-                    decoration?.mask?.let { layerPreviews[CompositionLayer.ICON_MASK] = drawableBitmap(it) }
-                    decoration?.upon?.let { layerPreviews[CompositionLayer.ICON_UPON] = drawableBitmap(it) }
+                    renderDecoration?.mask?.let { layerPreviews[CompositionLayer.ICON_MASK] = drawableBitmap(it) }
+                    renderDecoration?.upon?.let { layerPreviews[CompositionLayer.ICON_UPON] = drawableBitmap(it) }
                     val output = engine.renderComposition(
-                        diagnosticSource,
-                        decoration,
+                        source,
+                        renderDecoration,
                         shape,
                         custom,
                         compositionConfig,
-                        isThemedIcon = false,
+                        isThemedIcon = themedIcon != null,
                         packSelected = repository != null
                     )
                     (IconRenderer.bitmapOf(output) ?: drawableBitmap(output)) to layerPreviews
