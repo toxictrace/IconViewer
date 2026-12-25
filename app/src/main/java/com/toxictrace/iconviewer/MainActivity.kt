@@ -165,7 +165,7 @@ private fun IconViewer() {
                     val decoration = repository?.decoration(app.packageName + "/" + app.className)
                     val themedIcon = repository?.themedIcon(app.packageName, app.className)
                     val source = themedIcon ?: app.sourceDrawable()
-                    val renderDecoration = if (themedIcon != null) null else decoration
+                    val renderDecoration = decoration
                     val engine = IconRenderer(context).apply { reshapeLegacy = reshape; this.glass = glass; this.shadow = shadow }
                     val layerPreviews = linkedMapOf<CompositionLayer, Bitmap>()
                     val diagnosticSource = app.sourceDrawable()
