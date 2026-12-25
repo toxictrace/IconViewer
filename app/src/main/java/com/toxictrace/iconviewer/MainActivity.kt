@@ -178,6 +178,39 @@ private fun IconViewer() {
                     }
                     adaptiveLayers?.foreground?.let { layerPreviews[CompositionLayer.FOREGROUND] = it }
                     if (adaptiveLayers == null) {
+                        val backgroundOnlyConfig = IconCompositionConfig(
+                            order = listOf(CompositionLayer.BACKGROUND),
+                            adjustments = CompositionLayer.entries.associateWith { layer ->
+                                compositionConfig.adjustment(layer).copy(
+                                    enabled = layer == CompositionLayer.BACKGROUND
+                                )
+                            }
+                        )
+                        val backgroundEngine = IconRenderer(context).apply {
+                            reshapeLegacy = reshape
+                            this.glass = glass
+                            shadow = false
+                        }
+                        val backgroundOutput = backgroundEngine.renderComposition(
+                            source,
+                            renderDecoration,
+                            shape,
+                            custom,
+                            backgroundOnlyConfig,
+                            packSelected = repository != null,
+                            mappedIcon = mappedIcon
+                        )
+                        val backgroundBitmap = IconRenderer.bitmapOf(backgroundOutput)
+                            ?: drawableBitmap(backgroundOutput)
+                        if (Color.alpha(backgroundBitmap.getPixel(
+                                backgroundBitmap.width / 2,
+                                backgroundBitmap.height / 2
+                            )) > 0
+                        ) {
+                            layerPreviews[CompositionLayer.BACKGROUND] = backgroundBitmap
+                        } else {
+                            backgroundBitmap.recycle()
+                        }
                         layerPreviews[CompositionLayer.FOREGROUND] = engine.renderSourceLayerPreview(
                             source,
                             renderDecoration,
