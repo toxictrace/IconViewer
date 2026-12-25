@@ -33,8 +33,8 @@ data class IconCompositionConfig(
     }
     companion object {
         private val DEFAULT_ORDER = listOf(
-            CompositionLayer.BACKGROUND,
             CompositionLayer.ICON_BACK,
+            CompositionLayer.BACKGROUND,
             CompositionLayer.FOREGROUND,
             CompositionLayer.ICON_MASK,
             CompositionLayer.ICON_UPON,
@@ -43,7 +43,7 @@ data class IconCompositionConfig(
 
         fun defaults() = IconCompositionConfig()
         private fun defaultAdjustments() = CompositionLayer.entries.associateWith { layer ->
-            LayerAdjustment(enabled = layer != CompositionLayer.BACKGROUND)
+            LayerAdjustment(enabled = true)
         }
         fun decode(raw: String?): IconCompositionConfig {
             if (raw.isNullOrBlank()) return defaults()
@@ -68,8 +68,21 @@ data class IconCompositionConfig(
                         item.optDouble("y", 0.0).toFloat().coerceIn(-0.5f, 0.5f)
                     )
                 }
-                val migratedOrder = if (order == CompositionLayer.entries) DEFAULT_ORDER else order
-                IconCompositionConfig(migratedOrder, adjustments)
+                val previousDefaultOrder = listOf(
+                    CompositionLayer.BACKGROUND,
+                    CompositionLayer.ICON_BACK,
+                    CompositionLayer.FOREGROUND,
+                    CompositionLayer.ICON_MASK,
+                    CompositionLayer.ICON_UPON,
+                    CompositionLayer.SHAPE_CROP
+                )
+                val migratedOrder = if (order == previousDefaultOrder) DEFAULT_ORDER else order
+                val previousDefaultAdjustments = defaults.adjustments +
+                    (CompositionLayer.BACKGROUND to LayerAdjustment(enabled = false))
+                val migratedAdjustments = if (
+                    order == previousDefaultOrder && adjustments == previousDefaultAdjustments
+                ) defaults.adjustments else adjustments
+                IconCompositionConfig(migratedOrder, migratedAdjustments)
             }.getOrDefault(defaults())
         }
     }

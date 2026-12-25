@@ -17,6 +17,7 @@ import android.graphics.drawable.DrawableWrapper
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.LayerDrawable
 import com.toxictrace.iconviewer.extractAdaptiveIconLayerBitmaps
+import com.toxictrace.iconviewer.findAdaptiveIconDrawable
 import java.util.IdentityHashMap
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.get
@@ -969,18 +970,21 @@ class IconRenderer(context: Context) {
         val sourceKind = when {
             mappedIcon -> IconSourceKind.MAPPED_PACK
             packSelected -> IconSourceKind.GENERATED_PACK
-            source is AdaptiveIconDrawable -> IconSourceKind.SYSTEM_ADAPTIVE
+            findAdaptiveIconDrawable(source) != null -> IconSourceKind.SYSTEM_ADAPTIVE
             else -> IconSourceKind.SYSTEM_SINGLE_LAYER
         }
 
-        // Keep the system set's default System shape on Supernova's native draw path.
-        if (
-            sourceKind in setOf(IconSourceKind.SYSTEM_ADAPTIVE, IconSourceKind.SYSTEM_SINGLE_LAYER) &&
-            shape == IconShape.SYSTEM &&
-            decoration == null &&
-            config == IconCompositionConfig.defaults()
-        ) {
-            return render(source, shape = shape, customShape = customShape)
+        // The unmodified composition uses the exact renderer for each Supernova source kind.
+        if (config == IconCompositionConfig.defaults()) {
+            return when (sourceKind) {
+                IconSourceKind.MAPPED_PACK ->
+                    render(source, decoration, shape, customShape, glass = this.glass)
+                IconSourceKind.GENERATED_PACK ->
+                    renderPackIcon(source, decoration, shape, customShape, glass = this.glass)
+                IconSourceKind.SYSTEM_ADAPTIVE,
+                IconSourceKind.SYSTEM_SINGLE_LAYER ->
+                    render(source, shape = shape, customShape = customShape, glass = this.glass)
+            }
         }
 
         return renderLayerComposition(source, decoration, shape, customShape, config, sourceKind)
@@ -1029,8 +1033,8 @@ class IconRenderer(context: Context) {
                 source.bounds = oldBounds
             }
         } else null
-        val adaptiveLayers = (source as? AdaptiveIconDrawable)?.let {
-            extractAdaptiveIconLayerBitmaps(it, resources, size)
+        val adaptiveLayers = if (generatedPack) null else {
+            extractAdaptiveIconLayerBitmaps(source, resources, size)
         }
         val standaloneBitmap = if (mappedPackIcon && adaptiveLayers == null) createBitmap(size, size).also { bitmap ->
             val oldBounds = Rect(source.bounds)
@@ -1067,7 +1071,6 @@ class IconRenderer(context: Context) {
         config.order.forEach { layer ->
             when (layer) {
                 CompositionLayer.BACKGROUND -> {
-                    if (mappedPackIcon) return@forEach
                     val bitmap = adaptiveLayers?.background?.copy(Bitmap.Config.ARGB_8888, false)
                         ?: return@forEach
                     composite(bitmap, layer, 1f)

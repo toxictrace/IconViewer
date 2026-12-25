@@ -16,6 +16,7 @@ import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.DrawableWrapper
 import android.os.Build
 import android.view.Gravity
 import org.xmlpull.v1.XmlPullParser
@@ -404,19 +405,30 @@ internal fun inspectAdaptiveIcon(source: AdaptiveIconDrawable, resources: Resour
 
 internal data class AdaptiveIconLayerBitmaps(val background: Bitmap?, val foreground: Bitmap?)
 
+internal fun findAdaptiveIconDrawable(source: Drawable): AdaptiveIconDrawable? =
+    when (source) {
+        is AdaptiveIconDrawable -> source
+        is DrawableWrapper -> source.drawable?.let(::findAdaptiveIconDrawable)
+        else -> null
+    }
+
 internal fun extractAdaptiveIconLayerBitmaps(
-    source: AdaptiveIconDrawable,
+    source: Drawable,
     resources: Resources,
     targetSize: Int
 ): AdaptiveIconLayerBitmaps? {
-    val sourceBackground = source.background
-    val sourceForeground = source.foreground
+    val sourceAdaptive = findAdaptiveIconDrawable(source) ?: return null
+    val sourceBackground = sourceAdaptive.background
+    val sourceForeground = sourceAdaptive.foreground
     if (sourceBackground == null && sourceForeground == null) return null
+
     val parentCopy = drawableCopy(source, resources)
-    val working = parentCopy.drawable as? AdaptiveIconDrawable ?: source
+    val workingRoot = parentCopy.drawable
+    val working = findAdaptiveIconDrawable(workingRoot) ?: sourceAdaptive
+    val rootBounds = Rect(workingRoot.bounds)
+    val adaptiveBounds = Rect(working.bounds)
     val background = working.background
     val foreground = working.foreground
-    val parentBounds = Rect(working.bounds)
     val backgroundBounds = background?.let { Rect(it.bounds) }
     val foregroundBounds = foreground?.let { Rect(it.bounds) }
     val viewport = Rect(0, 0, targetSize, targetSize)
@@ -424,12 +436,13 @@ internal fun extractAdaptiveIconLayerBitmaps(
     var actualBackgroundBounds: Rect? = null
     var actualForegroundBounds: Rect? = null
     try {
-        working.setBounds(viewport)
-        working.draw(Canvas(parentBitmap))
+        workingRoot.setBounds(viewport)
+        workingRoot.draw(Canvas(parentBitmap))
         actualBackgroundBounds = background?.let { Rect(it.bounds) }
         actualForegroundBounds = foreground?.let { Rect(it.bounds) }
     } finally {
-        working.setBounds(parentBounds)
+        workingRoot.setBounds(rootBounds)
+        working.setBounds(adaptiveBounds)
         if (background != null && backgroundBounds != null) background.setBounds(backgroundBounds)
         if (foreground != null && foregroundBounds != null) foreground.setBounds(foregroundBounds)
         parentBitmap.recycle()
