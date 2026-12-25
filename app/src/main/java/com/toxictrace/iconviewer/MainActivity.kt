@@ -169,15 +169,24 @@ private fun IconViewer() {
                     val mappedIcon = mappedSource != null
                     val engine = IconRenderer(context).apply { reshapeLegacy = reshape; this.glass = glass; this.shadow = shadow }
                     val layerPreviews = linkedMapOf<CompositionLayer, Bitmap>()
-                    val adaptiveLayers = if (repository != null && !mappedIcon) null else {
+                    // Only unthemed system icons expose editable Android adaptive layers.
+                    val adaptiveLayers = if (repository == null && !mappedIcon) {
                         extractAdaptiveIconLayerBitmaps(source, context.resources, engine.iconSizePx)
-                    }
+                    } else null
                     adaptiveLayers?.background?.let {
                         layerPreviews[CompositionLayer.BACKGROUND] = it
                     }
                     adaptiveLayers?.foreground?.let { layerPreviews[CompositionLayer.FOREGROUND] = it }
                     if (adaptiveLayers == null) {
-                        layerPreviews[CompositionLayer.FOREGROUND] = drawableBitmap(source)
+                        layerPreviews[CompositionLayer.FOREGROUND] = engine.renderSourceLayerPreview(
+                            source,
+                            renderDecoration,
+                            shape,
+                            custom,
+                            packSelected = repository != null,
+                            mappedIcon = mappedIcon,
+                            iconBackEnabled = compositionConfig.adjustment(CompositionLayer.ICON_BACK).enabled
+                        )
                     }
                     renderDecoration?.backs?.firstOrNull()?.drawable?.let {
                         layerPreviews[CompositionLayer.ICON_BACK] = drawableBitmap(it)
