@@ -163,9 +163,10 @@ private fun IconViewer() {
                 runCatching {
                     val repository = selectedPack?.let { pack -> com.toxictrace.iconviewer.render.IconPackRepository(context).also { it.load(pack.packageName) } }
                     val decoration = repository?.decoration(app.packageName + "/" + app.className)
-                    val source = app.sourceDrawable()
+                    val mappedSource = repository?.themedIcon(app.packageName, app.className)
+                    val source = mappedSource ?: app.sourceDrawable()
                     val renderDecoration = decoration
-                    val mappedIcon = repository?.themedIcon(app.packageName, app.className) != null
+                    val mappedIcon = mappedSource != null
                     val engine = IconRenderer(context).apply { reshapeLegacy = reshape; this.glass = glass; this.shadow = shadow }
                     val layerPreviews = linkedMapOf<CompositionLayer, Bitmap>()
                     val diagnosticSource = app.sourceDrawable()
@@ -208,9 +209,10 @@ private fun IconViewer() {
                     val renderer = IconRenderer(context).apply { reshapeLegacy = reshape; this.glass = glass; this.shadow = shadow }
                     apps.map { app ->
                         val bitmap = runCatching {
-                            val source = app.sourceDrawable()
+                            val mappedSource = repository?.themedIcon(app.packageName, app.className)
+                            val source = mappedSource ?: app.sourceDrawable()
                             val decoration = repository?.decoration(app.packageName + "/" + app.className)
-                            val mappedIcon = repository?.themedIcon(app.packageName, app.className) != null
+                            val mappedIcon = mappedSource != null
                             val savedComposition = compositionPrefs.getString("app:${app.packageName}/${app.className}", null)
                                 ?.let { IconCompositionConfig.decode(it) }
                                 ?: compositionPrefs.getString("all", null)?.let { IconCompositionConfig.decode(it) }
@@ -646,9 +648,10 @@ private fun inspect(
             this.glass = glass
             this.shadow = shadow
         }
-        val source = app.sourceDrawable()
+        val mappedSource = packRepository?.themedIcon(app.packageName, app.className)
+        val source = mappedSource ?: app.sourceDrawable()
         val decoration = packRepository?.decoration(packComponent)
-        val mappedIcon = packRepository?.themedIcon(app.packageName, app.className) != null
+        val mappedIcon = mappedSource != null
         val output = engine.renderComposition(
             source,
             decoration,
@@ -686,14 +689,15 @@ private fun inspect(
     val packPreviews = if (packRepository != null) {
         iconShapes.mapNotNull { form ->
             val packDecoration = packRepository.decoration(packComponent)
-            val mappedIcon = packRepository.themedIcon(app.packageName, app.className) != null
+            val mappedSource = packRepository.themedIcon(app.packageName, app.className)
+            val mappedIcon = mappedSource != null
             val engine = IconRenderer(context).apply {
                 reshapeLegacy = selectedLegacy
                 this.glass = selectedGlass
                 this.shadow = shadow
             }
             val output = engine.renderComposition(
-                app.sourceDrawable(),
+                mappedSource ?: app.sourceDrawable(),
                 packDecoration,
                 form,
                 custom,
