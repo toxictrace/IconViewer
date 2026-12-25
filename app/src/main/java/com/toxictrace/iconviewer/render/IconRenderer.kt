@@ -1018,7 +1018,10 @@ class IconRenderer(context: Context) {
                 source.bounds = oldBounds
             }
         } else null
-        val standaloneBitmap = if (mappedPackIcon) createBitmap(size, size).also { bitmap ->
+        val adaptiveLayers = (source as? AdaptiveIconDrawable)?.let {
+            extractAdaptiveIconLayerBitmaps(it, resources, size)
+        }
+        val standaloneBitmap = if (mappedPackIcon && adaptiveLayers == null) createBitmap(size, size).also { bitmap ->
             val oldBounds = Rect(source.bounds)
             try {
                 source.setBounds(0, 0, size, size)
@@ -1027,41 +1030,33 @@ class IconRenderer(context: Context) {
                 source.bounds = oldBounds
             }
         } else null
-        val adaptiveLayers = if (sourceKind == IconSourceKind.SYSTEM_ADAPTIVE ||
-            sourceKind == IconSourceKind.GENERATED_PACK) {
-            (source as? AdaptiveIconDrawable)?.let {
-                extractAdaptiveIconLayerBitmaps(it, resources, size)
-            }
-        } else null
         val plateColor = sourceBitmap?.let(::legacyPlateColor) ?: Color.TRANSPARENT
         val packScale = decoration?.scale?.takeIf { it > 0f } ?: 1f
         val circleFraction = minOf(PACK_CIRCLE_CONTENT, packScale.coerceIn(0.05f, 1f),
             largestInscribedCircleFraction(shapePath, size))
-        val foregroundBitmap = when {
-            adaptiveLayers != null -> adaptiveLayers.foreground.copy(Bitmap.Config.ARGB_8888, false)
-            standaloneBitmap != null -> standaloneBitmap.copy(Bitmap.Config.ARGB_8888, false)
-            sourceBitmap != null -> sourceBitmap.let { sourceArt ->
-            createBitmap(size, size).also { bitmap ->
-                val circle = Path().apply {
-                    addCircle(size / 2f, size / 2f, size * circleFraction / 2f, Path.Direction.CW)
+        val foregroundBitmap = adaptiveLayers?.foreground?.copy(Bitmap.Config.ARGB_8888, false)
+            ?: standaloneBitmap?.copy(Bitmap.Config.ARGB_8888, false)
+            ?: if (adaptiveLayers == null) sourceBitmap?.let { sourceArt ->
+                createBitmap(size, size).also { bitmap ->
+                    val circle = Path().apply {
+                        addCircle(size / 2f, size / 2f, size * circleFraction / 2f, Path.Direction.CW)
+                    }
+                    val inset = (size - size * circleFraction) / 2f
+                    val foregroundCanvas = Canvas(bitmap)
+                    foregroundCanvas.save()
+                    foregroundCanvas.clipPath(circle)
+                    foregroundCanvas.drawBitmap(sourceArt, null, RectF(inset, inset, size - inset, size - inset),
+                        Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+                    if (glass != IconGlass.OFF) glassPainter.drawPane(foregroundCanvas, glass, plateColor, size, size)
+                    foregroundCanvas.restore()
+                    if (glass != IconGlass.OFF) glassPainter.drawEdge(foregroundCanvas, circle, glass, size, size)
                 }
-                val inset = (size - size * circleFraction) / 2f
-                val foregroundCanvas = Canvas(bitmap)
-                foregroundCanvas.save()
-                foregroundCanvas.clipPath(circle)
-                foregroundCanvas.drawBitmap(sourceArt, null, RectF(inset, inset, size - inset, size - inset),
-                    Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
-                if (glass != IconGlass.OFF) glassPainter.drawPane(foregroundCanvas, glass, plateColor, size, size)
-                foregroundCanvas.restore()
-                if (glass != IconGlass.OFF) glassPainter.drawEdge(foregroundCanvas, circle, glass, size, size)
-            }
-            }
-            else -> null
-        }
+            } else null
 
         config.order.forEach { layer ->
             when (layer) {
                 CompositionLayer.BACKGROUND -> {
+                    if (mappedPackIcon) return@forEach
                     val bitmap = adaptiveLayers?.background?.copy(Bitmap.Config.ARGB_8888, false)
                         ?: return@forEach
                     composite(bitmap, layer, 1f)
@@ -1133,7 +1128,7 @@ class IconRenderer(context: Context) {
                 CompositionLayer.FOREGROUND -> {
                     if (foregroundBitmap != null) {
                         composite(foregroundBitmap.copy(Bitmap.Config.ARGB_8888, false), layer, 1f)
-                    } else {
+                    } else if (adaptiveLayers == null && !mappedPackIcon) {
                         val bitmap = createBitmap(size, size)
                         val old = Rect(source.bounds)
                         try {
@@ -1172,13 +1167,6 @@ class IconRenderer(context: Context) {
             }
         }
 
-        val finalShape = createBitmap(size, size)
-        Canvas(finalShape).drawPath(shapePath, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
-        canvas.drawBitmap(finalShape, null, Rect(0, 0, size, size),
-            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
-            })
-        finalShape.recycle()
         sourceBitmap?.recycle()
         standaloneBitmap?.recycle()
         foregroundBitmap?.recycle()

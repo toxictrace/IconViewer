@@ -402,40 +402,41 @@ internal fun inspectAdaptiveIcon(source: AdaptiveIconDrawable, resources: Resour
     return AdaptiveLayerResult(previews, report.toString())
 }
 
-internal data class AdaptiveIconLayerBitmaps(val background: Bitmap, val foreground: Bitmap)
+internal data class AdaptiveIconLayerBitmaps(val background: Bitmap?, val foreground: Bitmap?)
 
 internal fun extractAdaptiveIconLayerBitmaps(
     source: AdaptiveIconDrawable,
     resources: Resources,
     targetSize: Int
 ): AdaptiveIconLayerBitmaps? {
-    val sourceBackground = source.background ?: return null
-    val sourceForeground = source.foreground ?: return null
+    val sourceBackground = source.background
+    val sourceForeground = source.foreground
+    if (sourceBackground == null && sourceForeground == null) return null
     val parentCopy = drawableCopy(source, resources)
     val working = parentCopy.drawable as? AdaptiveIconDrawable ?: source
-    val background = working.background ?: sourceBackground
-    val foreground = working.foreground ?: sourceForeground
+    val background = working.background
+    val foreground = working.foreground
     val parentBounds = Rect(working.bounds)
-    val backgroundBounds = Rect(background.bounds)
-    val foregroundBounds = Rect(foreground.bounds)
+    val backgroundBounds = background?.let { Rect(it.bounds) }
+    val foregroundBounds = foreground?.let { Rect(it.bounds) }
     val viewport = Rect(0, 0, targetSize, targetSize)
     val parentBitmap = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
-    val actualBackgroundBounds: Rect
-    val actualForegroundBounds: Rect
+    var actualBackgroundBounds: Rect? = null
+    var actualForegroundBounds: Rect? = null
     try {
         working.setBounds(viewport)
         working.draw(Canvas(parentBitmap))
-        actualBackgroundBounds = Rect(background.bounds)
-        actualForegroundBounds = Rect(foreground.bounds)
+        actualBackgroundBounds = background?.let { Rect(it.bounds) }
+        actualForegroundBounds = foreground?.let { Rect(it.bounds) }
     } finally {
         working.setBounds(parentBounds)
-        background.setBounds(backgroundBounds)
-        foreground.setBounds(foregroundBounds)
+        if (background != null && backgroundBounds != null) background.setBounds(backgroundBounds)
+        if (foreground != null && foregroundBounds != null) foreground.setBounds(foregroundBounds)
         parentBitmap.recycle()
     }
     return AdaptiveIconLayerBitmaps(
-        renderAtBounds(sourceBackground, resources, actualBackgroundBounds, viewport),
-        renderAtBounds(sourceForeground, resources, actualForegroundBounds, viewport)
+        sourceBackground?.let { renderAtBounds(it, resources, actualBackgroundBounds ?: Rect(it.bounds), viewport) },
+        sourceForeground?.let { renderAtBounds(it, resources, actualForegroundBounds ?: Rect(it.bounds), viewport) }
     )
 }
 
