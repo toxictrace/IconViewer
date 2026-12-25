@@ -8,7 +8,7 @@ enum class CompositionLayer { ICON_BACK, BACKGROUND, FOREGROUND, ICON_MASK, ICON
 data class LayerAdjustment(val enabled: Boolean = true, val scale: Float = 1f, val offsetX: Float = 0f, val offsetY: Float = 0f)
 
 data class IconCompositionConfig(
-    val order: List<CompositionLayer> = CompositionLayer.entries,
+    val order: List<CompositionLayer> = DEFAULT_ORDER,
     val adjustments: Map<CompositionLayer, LayerAdjustment> = defaultAdjustments()
 ) {
     fun adjustment(layer: CompositionLayer): LayerAdjustment = adjustments[layer] ?: LayerAdjustment()
@@ -32,6 +32,15 @@ data class IconCompositionConfig(
         return root.put("adjustments", values).toString()
     }
     companion object {
+        private val DEFAULT_ORDER = listOf(
+            CompositionLayer.BACKGROUND,
+            CompositionLayer.ICON_BACK,
+            CompositionLayer.FOREGROUND,
+            CompositionLayer.ICON_MASK,
+            CompositionLayer.ICON_UPON,
+            CompositionLayer.SHAPE_CROP
+        )
+
         fun defaults() = IconCompositionConfig()
         private fun defaultAdjustments() = CompositionLayer.entries.associateWith { layer ->
             LayerAdjustment(enabled = layer != CompositionLayer.BACKGROUND)
@@ -59,7 +68,8 @@ data class IconCompositionConfig(
                         item.optDouble("y", 0.0).toFloat().coerceIn(-0.5f, 0.5f)
                     )
                 }
-                IconCompositionConfig(order, adjustments)
+                val migratedOrder = if (order == CompositionLayer.entries) DEFAULT_ORDER else order
+                IconCompositionConfig(migratedOrder, adjustments)
             }.getOrDefault(defaults())
         }
     }
