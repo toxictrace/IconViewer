@@ -1779,7 +1779,7 @@ class IconRenderer(context: Context) {
             minOf(PACK_CIRCLE_CONTENT, packScale.coerceIn(0.05f, 1f))
 
         private const val LEGACY_FILE_CROP_PX = 2
-        private const val PACK_CIRCLE_CONTENT = 0.8f
+        private const val PACK_CIRCLE_CONTENT = 0.72f
         private const val ICON_SIZE_DP = 48f
         private const val LEGACY_INSET_FRACTION = 0.04f
         private const val LEGACY_SHAPE_FILL = 1.18f
