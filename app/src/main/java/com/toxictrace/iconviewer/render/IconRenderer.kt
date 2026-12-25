@@ -949,7 +949,13 @@ class IconRenderer(context: Context) {
     // The icon onto the canvas: a pack's back, the source - as glass, shaped
     // or plain - then the pack's mask and upon. The glass pane's outline
     // when it drew one.
-    @Suppress("UNUSED_PARAMETER")
+    private enum class IconSourceKind {
+        SYSTEM_ADAPTIVE,
+        SYSTEM_SINGLE_LAYER,
+        MAPPED_PACK,
+        GENERATED_PACK
+    }
+
     fun renderComposition(
         source: Drawable,
         decoration: IconPackDecoration?,
@@ -959,14 +965,15 @@ class IconRenderer(context: Context) {
         isThemedIcon: Boolean = false,
         packSelected: Boolean = decoration != null,
         mappedIcon: Boolean = false
-    ): Drawable = renderLayerComposition(
-        source,
-        decoration,
-        shape,
-        customShape,
-        config,
-        generatedPack = packSelected && !mappedIcon
-    )
+    ): Drawable {
+        val sourceKind = when {
+            mappedIcon -> IconSourceKind.MAPPED_PACK
+            packSelected -> IconSourceKind.GENERATED_PACK
+            source is AdaptiveIconDrawable -> IconSourceKind.SYSTEM_ADAPTIVE
+            else -> IconSourceKind.SYSTEM_SINGLE_LAYER
+        }
+        return renderLayerComposition(source, decoration, shape, customShape, config, sourceKind)
+    }
 
     private fun renderLayerComposition(
         source: Drawable,
@@ -974,7 +981,7 @@ class IconRenderer(context: Context) {
         shape: IconShape,
         customShape: CustomShapeSpec?,
         config: IconCompositionConfig,
-        generatedPack: Boolean
+        sourceKind: IconSourceKind
     ): Drawable {
         val size = iconSizePx
         val userShapePath = shape.pathFor(size.toFloat(), customShape)
@@ -1000,6 +1007,8 @@ class IconRenderer(context: Context) {
             bitmap.recycle()
         }
 
+        val generatedPack = sourceKind == IconSourceKind.GENERATED_PACK
+        val mappedPackIcon = sourceKind == IconSourceKind.MAPPED_PACK
         val sourceBitmap = if (generatedPack) createBitmap(size, size).also { bitmap ->
             val oldBounds = Rect(source.bounds)
             try {
@@ -1009,16 +1018,29 @@ class IconRenderer(context: Context) {
                 source.bounds = oldBounds
             }
         } else null
-        val adaptiveLayers = (source as? AdaptiveIconDrawable)?.let {
-            extractAdaptiveIconLayerBitmaps(it, resources, size)
-        }
+        val standaloneBitmap = if (mappedPackIcon) createBitmap(size, size).also { bitmap ->
+            val oldBounds = Rect(source.bounds)
+            try {
+                source.setBounds(0, 0, size, size)
+                source.draw(Canvas(bitmap))
+            } finally {
+                source.bounds = oldBounds
+            }
+        } else null
+        val adaptiveLayers = if (sourceKind == IconSourceKind.SYSTEM_ADAPTIVE ||
+            sourceKind == IconSourceKind.GENERATED_PACK) {
+            (source as? AdaptiveIconDrawable)?.let {
+                extractAdaptiveIconLayerBitmaps(it, resources, size)
+            }
+        } else null
         val plateColor = sourceBitmap?.let(::legacyPlateColor) ?: Color.TRANSPARENT
         val packScale = decoration?.scale?.takeIf { it > 0f } ?: 1f
         val circleFraction = minOf(PACK_CIRCLE_CONTENT, packScale.coerceIn(0.05f, 1f),
             largestInscribedCircleFraction(shapePath, size))
-        val foregroundBitmap = if (adaptiveLayers != null) {
-            adaptiveLayers.foreground.copy(Bitmap.Config.ARGB_8888, false)
-        } else sourceBitmap?.let { sourceArt ->
+        val foregroundBitmap = when {
+            adaptiveLayers != null -> adaptiveLayers.foreground.copy(Bitmap.Config.ARGB_8888, false)
+            standaloneBitmap != null -> standaloneBitmap.copy(Bitmap.Config.ARGB_8888, false)
+            sourceBitmap != null -> sourceBitmap.let { sourceArt ->
             createBitmap(size, size).also { bitmap ->
                 val circle = Path().apply {
                     addCircle(size / 2f, size / 2f, size * circleFraction / 2f, Path.Direction.CW)
@@ -1033,19 +1055,22 @@ class IconRenderer(context: Context) {
                 foregroundCanvas.restore()
                 if (glass != IconGlass.OFF) glassPainter.drawEdge(foregroundCanvas, circle, glass, size, size)
             }
+            }
+            else -> null
         }
 
         config.order.forEach { layer ->
             when (layer) {
                 CompositionLayer.BACKGROUND -> {
                     val bitmap = adaptiveLayers?.background?.copy(Bitmap.Config.ARGB_8888, false)
-                        ?: createBitmap(size, size)
+                        ?: return@forEach
                     composite(bitmap, layer, 1f)
                 }
                 CompositionLayer.ICON_BACK -> {
+                    val backs = decoration?.backs.orEmpty()
+                    if (backs.isEmpty() && !generatedPack) return@forEach
                     val bitmap = createBitmap(size, size)
                     val backCanvas = Canvas(bitmap)
-                    val backs = decoration?.backs.orEmpty()
                     if (generatedPack) {
                         backCanvas.save()
                         backCanvas.clipPath(shapePath)
@@ -1155,6 +1180,7 @@ class IconRenderer(context: Context) {
             })
         finalShape.recycle()
         sourceBitmap?.recycle()
+        standaloneBitmap?.recycle()
         foregroundBitmap?.recycle()
         adaptiveLayers?.background?.recycle()
         adaptiveLayers?.foreground?.recycle()
