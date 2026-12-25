@@ -1008,10 +1008,11 @@ class IconRenderer(context: Context) {
             val hasBack = iconBackEnabled && !decoration?.backs.isNullOrEmpty()
             when {
                 mappedIcon -> {
+                    // Foreground is source artwork only. Iconback is composed separately.
                     if (shape.pathFor(size.toFloat(), customShape) != null) {
-                        drawShapedBase(canvas, source, scale, hasBack = hasBack)
+                        drawShapedBase(canvas, source, scale, hasBack = false)
                     } else {
-                        drawBase(canvas, source, scale, hasBack = hasBack)
+                        drawBase(canvas, source, scale, hasBack = false)
                     }
                 }
                 packSelected -> {
@@ -1019,9 +1020,9 @@ class IconRenderer(context: Context) {
                     drawDrawableWithoutAdaptiveMask(canvas, source)
                 }
                 shape.pathFor(size.toFloat(), customShape) != null ->
-                    drawShapedBase(canvas, source, scale, hasBack = hasBack)
+                    drawShapedBase(canvas, source, scale, hasBack = false)
                 else ->
-                    drawBase(canvas, source, scale, hasBack = hasBack)
+                    drawBase(canvas, source, scale, hasBack = false)
             }
         } finally {
             source.bounds = oldBounds
@@ -1226,11 +1227,9 @@ class IconRenderer(context: Context) {
                             val sourceCanvas = Canvas(bitmap)
                             val scale = decoration?.scale?.takeIf { it > 0f } ?: 1f
                             if (userShapePath != null) {
-                                drawShapedBase(sourceCanvas, source, scale,
-                                    hasBack = decoration?.backs?.isNotEmpty() == true)
+                                drawShapedBase(sourceCanvas, source, scale, hasBack = false)
                             } else {
-                                drawBase(sourceCanvas, source, scale,
-                                    hasBack = decoration?.backs?.isNotEmpty() == true)
+                                drawBase(sourceCanvas, source, scale, hasBack = false)
                             }
                         } finally {
                             source.bounds = old
