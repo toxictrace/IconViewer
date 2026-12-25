@@ -972,6 +972,17 @@ class IconRenderer(context: Context) {
             source is AdaptiveIconDrawable -> IconSourceKind.SYSTEM_ADAPTIVE
             else -> IconSourceKind.SYSTEM_SINGLE_LAYER
         }
+
+        // Keep the system set's default System shape on Supernova's native draw path.
+        if (
+            sourceKind in setOf(IconSourceKind.SYSTEM_ADAPTIVE, IconSourceKind.SYSTEM_SINGLE_LAYER) &&
+            shape == IconShape.SYSTEM &&
+            decoration == null &&
+            config == IconCompositionConfig.defaults()
+        ) {
+            return render(source, shape = shape, customShape = customShape)
+        }
+
         return renderLayerComposition(source, decoration, shape, customShape, config, sourceKind)
     }
 
