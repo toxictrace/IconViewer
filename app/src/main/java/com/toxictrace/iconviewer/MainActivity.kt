@@ -163,8 +163,7 @@ private fun IconViewer() {
                 runCatching {
                     val repository = selectedPack?.let { pack -> com.toxictrace.iconviewer.render.IconPackRepository(context).also { it.load(pack.packageName) } }
                     val decoration = repository?.decoration(app.packageName + "/" + app.className)
-                    val themedIcon = repository?.themedIcon(app.packageName, app.className)
-                    val source = themedIcon ?: app.sourceDrawable()
+                    val source = app.sourceDrawable()
                     val renderDecoration = decoration
                     val engine = IconRenderer(context).apply { reshapeLegacy = reshape; this.glass = glass; this.shadow = shadow }
                     val layerPreviews = linkedMapOf<CompositionLayer, Bitmap>()
@@ -186,7 +185,6 @@ private fun IconViewer() {
                         shape,
                         custom,
                         compositionConfig,
-                        isThemedIcon = themedIcon != null,
                         packSelected = repository != null
                     )
                     (IconRenderer.bitmapOf(output) ?: drawableBitmap(output)) to layerPreviews
@@ -209,38 +207,18 @@ private fun IconViewer() {
                     apps.map { app ->
                         val bitmap = runCatching {
                             val source = app.sourceDrawable()
-                            val themedIcon = repository?.themedIcon(app.packageName, app.className)
                             val decoration = repository?.decoration(app.packageName + "/" + app.className)
                             val savedComposition = compositionPrefs.getString("app:${app.packageName}/${app.className}", null)
                                 ?.let { IconCompositionConfig.decode(it) }
                                 ?: compositionPrefs.getString("all", null)?.let { IconCompositionConfig.decode(it) }
-                            val output = if (savedComposition != null) {
-                                renderer.renderComposition(
-                                    themedIcon ?: source,
-                                    if (themedIcon != null) null else decoration,
-                                    shape,
-                                    custom,
-                                    savedComposition,
-                                    isThemedIcon = themedIcon != null,
-                                    packSelected = repository != null
-                                )
-                            } else when {
-                                repository == null -> if (glass == IconGlass.OFF) {
-                                    renderer.renderSystemVariant(source, shape, custom)
-                                } else {
-                                    renderer.renderOwnIcon(source, shape, custom, glass)
-                                }
-                                themedIcon != null -> renderer.render(
-                                    themedIcon,
-                                    decoration = null,
-                                    shape = shape,
-                                    customShape = custom,
-                                    glass = glass,
-                                    fillPackArtworkToShape = shape != com.toxictrace.iconviewer.render.IconShape.SYSTEM,
-                                    preservePackIcon = shape == com.toxictrace.iconviewer.render.IconShape.SYSTEM
-                                )
-                                else -> renderer.renderPackIcon(source, decoration, shape, custom, glass)
-                            }
+                            val output = renderer.renderComposition(
+                                source,
+                                decoration,
+                                shape,
+                                custom,
+                                savedComposition ?: IconCompositionConfig.defaults(),
+                                packSelected = repository != null
+                            )
                             IconRenderer.bitmapOf(output) ?: drawableBitmap(output)
                         }.getOrElse { drawableBitmap(app.sourceDrawable()) }
                         Preview(app.label, app.packageName, bitmap)
@@ -665,15 +643,13 @@ private fun inspect(
             this.shadow = shadow
         }
         val source = app.sourceDrawable()
-        val themedIcon = packRepository?.themedIcon(app.packageName, app.className)
         val decoration = packRepository?.decoration(packComponent)
         val output = engine.renderComposition(
-            themedIcon ?: source,
-            if (themedIcon != null) null else decoration,
+            source,
+            decoration,
             shape,
             custom,
             compositionConfig,
-            isThemedIcon = themedIcon != null,
             packSelected = packRepository != null
         )
         return IconRenderer.bitmapOf(output) ?: drawableBitmap(output)
@@ -703,7 +679,6 @@ private fun inspect(
     }
     val packPreviews = if (packRepository != null) {
         iconShapes.mapNotNull { form ->
-            val packIcon = packRepository.themedIcon(app.packageName, app.className)
             val packDecoration = packRepository.decoration(packComponent)
             val engine = IconRenderer(context).apply {
                 reshapeLegacy = selectedLegacy
@@ -711,21 +686,16 @@ private fun inspect(
                 this.shadow = shadow
             }
             val output = engine.renderComposition(
-                packIcon ?: app.sourceDrawable(),
-                if (packIcon != null) null else packDecoration,
+                app.sourceDrawable(),
+                packDecoration,
                 form,
                 custom,
                 compositionConfig,
-                isThemedIcon = packIcon != null,
                 packSelected = true
             )
             output.let {
-                val note = if (packIcon != null) {
-                    "Системный foreground 80% поверх iconback из appfilter.xml"
-                } else {
-                    "Системная иконка кругом поверх iconback"
-                }
-                Preview(form.name, note, IconRenderer.bitmapOf(it) ?: drawableBitmap(it))
+                Preview(form.name, "Композиция из системных слоёв и ресурсов иконпака",
+                    IconRenderer.bitmapOf(it) ?: drawableBitmap(it))
             }
         }
     } else {

@@ -949,6 +949,7 @@ class IconRenderer(context: Context) {
     // The icon onto the canvas: a pack's back, the source - as glass, shaped
     // or plain - then the pack's mask and upon. The glass pane's outline
     // when it drew one.
+    @Suppress("UNUSED_PARAMETER")
     fun renderComposition(
         source: Drawable,
         decoration: IconPackDecoration?,
@@ -957,26 +958,14 @@ class IconRenderer(context: Context) {
         config: IconCompositionConfig,
         isThemedIcon: Boolean = false,
         packSelected: Boolean = decoration != null
-    ): Drawable {
-        if (config == IconCompositionConfig.defaults()) {
-            return when {
-                packSelected && !isThemedIcon -> renderPackIcon(source, decoration, shape, customShape, glass)
-                isThemedIcon -> render(
-                    source,
-                    decoration = null,
-                    shape = shape,
-                    customShape = customShape,
-                    glass = glass,
-                    fillPackArtworkToShape = shape != IconShape.SYSTEM,
-                    preservePackIcon = shape == IconShape.SYSTEM
-                )
-                glass == IconGlass.OFF -> renderSystemVariant(source, shape, customShape)
-                else -> renderOwnIcon(source, shape, customShape, glass)
-            }
-        }
-        return renderLayerComposition(source, decoration, shape, customShape, config,
-            generatedPack = packSelected && !isThemedIcon)
-    }
+    ): Drawable = renderLayerComposition(
+        source,
+        decoration,
+        shape,
+        customShape,
+        config,
+        generatedPack = packSelected
+    )
 
     private fun renderLayerComposition(
         source: Drawable,
