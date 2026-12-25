@@ -957,6 +957,38 @@ class IconRenderer(context: Context) {
         GENERATED_PACK
     }
 
+    private fun renderLegacyBackground(
+        source: Drawable,
+        decoration: IconPackDecoration?,
+        shape: IconShape,
+        customShape: CustomShapeSpec?
+    ): Bitmap? {
+        if (reshapeLegacy != ReshapeLegacy.ON) return null
+        if (!decoration?.backs.isNullOrEmpty()) return null
+        if (findAdaptiveIconDrawable(source) != null) return null
+        if (shape.pathFor(iconSizePx.toFloat(), customShape) != null) return null
+
+        val size = iconSizePx
+        val sourceBitmap = createBitmap(size, size)
+        val oldBounds = Rect(source.bounds)
+        val color: Int
+        try {
+            source.setBounds(0, 0, size, size)
+            drawDrawableWithoutAdaptiveMask(Canvas(sourceBitmap), source)
+            color = legacyPlateColor(sourceBitmap)
+        } finally {
+            source.bounds = oldBounds
+            sourceBitmap.recycle()
+        }
+
+        return createBitmap(size, size).also { bitmap ->
+            Canvas(bitmap).drawPath(
+                platePath(size, PLATE_RADIUS_FRACTION),
+                Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+            )
+        }
+    }
+
     fun renderComposition(
         source: Drawable,
         decoration: IconPackDecoration?,
@@ -1090,12 +1122,13 @@ class IconRenderer(context: Context) {
             }
         } else null
         val packScale = decoration?.scale?.takeIf { it > 0f } ?: 1f
-        // Only system adaptive icons expose editable Android background/foreground layers.
-        // Mapped pack drawables remain one source layer, even when they are adaptive.
-        val adaptiveLayers = if (sourceKind == IconSourceKind.SYSTEM_ADAPTIVE) {
-            extractAdaptiveIconLayerBitmaps(source, resources, size)
+        // Drawable structure is independent of icon origin.
+        // Every actual AdaptiveIconDrawable exposes its own Background and Foreground.
+        val adaptiveLayers = extractAdaptiveIconLayerBitmaps(source, resources, size)
+        val legacyBackground = if (adaptiveLayers == null) {
+            renderLegacyBackground(source, decoration, shape, customShape)
         } else null
-        val standaloneBitmap = if (mappedPackIcon) {
+        val standaloneBitmap = if (mappedPackIcon && adaptiveLayers == null) {
             renderSourceLayerPreview(
                 source,
                 decoration,
@@ -1133,6 +1166,7 @@ class IconRenderer(context: Context) {
             when (layer) {
                 CompositionLayer.BACKGROUND -> {
                     val bitmap = adaptiveLayers?.background?.copy(Bitmap.Config.ARGB_8888, false)
+                        ?: legacyBackground?.copy(Bitmap.Config.ARGB_8888, false)
                         ?: return@forEach
                     val baseScale = if (userShapePath != null) LEGACY_SHAPE_FILL else 1f
                     composite(bitmap, layer, baseScale)
@@ -1268,6 +1302,7 @@ class IconRenderer(context: Context) {
         sourceBitmap?.recycle()
         standaloneBitmap?.recycle()
         foregroundBitmap?.recycle()
+        legacyBackground?.recycle()
         adaptiveLayers?.background?.recycle()
         adaptiveLayers?.foreground?.recycle()
         val shadowMask = if (generatedUsesPackMask || generatedSystemBack) null else shapePath
