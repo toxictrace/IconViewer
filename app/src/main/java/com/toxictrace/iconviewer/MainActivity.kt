@@ -169,10 +169,13 @@ private fun IconViewer() {
                     val mappedIcon = mappedSource != null
                     val engine = IconRenderer(context).apply { reshapeLegacy = reshape; this.glass = glass; this.shadow = shadow }
                     val layerPreviews = linkedMapOf<CompositionLayer, Bitmap>()
-                    // Only unthemed system icons expose editable Android adaptive layers.
-                    val adaptiveLayers = if (repository == null && !mappedIcon) {
-                        extractAdaptiveIconLayerBitmaps(source, context.resources, engine.iconSizePx)
-                    } else null
+                    // Any source may be an AdaptiveIconDrawable, including a mapped Icon Pack resource.
+                    // Extract only its real Android Background and Foreground layers.
+                    val adaptiveLayers = extractAdaptiveIconLayerBitmaps(
+                        source,
+                        context.resources,
+                        engine.iconSizePx
+                    )
                     adaptiveLayers?.background?.let {
                         layerPreviews[CompositionLayer.BACKGROUND] = it
                     }

@@ -21,7 +21,8 @@ The source category takes priority over the drawable class. An adaptive drawable
 | System adaptive | Missing | Present | None | None | None | Foreground only |
 | System adaptive | Missing | Missing | None | None | None | Native source path; no synthetic layer |
 | System single-layer | Not applicable | Whole drawable | None | None | None | Native `render()`; editable composition treats source as foreground |
-| Mapped pack entry | Never split by adaptive class | Whole mapped drawable | First declared back, if present | Applied if present | Drawn if present | `render()` with pack decorations |
+| Mapped pack AdaptiveIconDrawable | Present only when Android exposes it | Present only when Android exposes it | First declared back, if present | Applied if present | Drawn if present | Extract real Android layers; compose pack decorations independently |
+| Mapped pack single-layer drawable | Not separately available | Whole mapped drawable | First declared back, if present | Applied if present | Drawn if present | Keep source intact; compose pack decorations independently |
 | Generated pack entry | Not extracted | Artwork without Android adaptive mask | First declared back, if present | System shape only, except the System+iconback special path | Drawn if present | `renderPackIcon()` |
 | Standalone pack artwork | Not applicable | Whole artwork drawable | None | None | None | `renderPackArt()` |
 
@@ -41,7 +42,9 @@ The source category takes priority over the drawable class. An adaptive drawable
 - Missing system adaptive layers are skipped.
 - Custom shapes enlarge the system adaptive background using Supernova's legacy shape-fill scale.
 - System and mapped icons keep the native Supernova System shape unclipped.
-- Mapped source content remains one foreground layer, even when adaptive.
+- Mapped AdaptiveIconDrawable exposes its actual Android Background and Foreground independently.
+- A mapped single-layer drawable remains intact; it is not split by pixel heuristics.
+- Iconback, Iconmask, and Iconupon remain independent appfilter decoration resources.
 - Mapped iconback, iconmask, and iconupon are independently optional.
 - Generated artwork is never extracted as system adaptive layers.
 - Generated entries use the first iconback only.
