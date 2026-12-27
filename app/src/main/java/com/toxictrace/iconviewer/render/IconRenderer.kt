@@ -1076,6 +1076,67 @@ class IconRenderer(context: Context) {
         }
     }
 
+    /**
+     * Extracts the actual drawable components of a mapped icon-pack resource.
+     * Flat resources remain one complete icon and return an empty map.
+     */
+    fun extractPackDrawableLayerPreviews(source: Drawable): Map<CompositionLayer, Bitmap> {
+        val size = iconSizePx
+        val savedBounds = IdentityHashMap<Drawable, Rect>()
+        captureSystemDrawableBounds(source, savedBounds)
+        val leaves = mutableListOf<Pair<String, Drawable>>()
+        var structured = false
+
+        fun visit(node: Drawable, label: String, depth: Int) {
+            if (depth > 24) return
+            when (node) {
+                is AdaptiveIconDrawable -> {
+                    val children = listOfNotNull(node.background, node.foreground)
+                    if (children.size > 1) structured = true
+                    node.background?.let { visit(it, "Background", depth + 1) }
+                    node.foreground?.let { visit(it, "Foreground", depth + 1) }
+                }
+                is LayerDrawable -> {
+                    if (node.numberOfLayers > 1) structured = true
+                    if (node.numberOfLayers > 1) {
+                        for (index in 0 until node.numberOfLayers) {
+                            visit(node.getDrawable(index), "Слой ${index + 1}", depth + 1)
+                        }
+                    } else if (node.numberOfLayers == 1) {
+                        visit(node.getDrawable(0), label, depth + 1)
+                    }
+                }
+                is DrawableWrapper -> {
+                    val child = node.drawable
+                    if (child != null) visit(child, label, depth + 1) else leaves += label to node
+                }
+                else -> leaves += label to node
+            }
+        }
+
+        return try {
+            source.setBounds(0, 0, size, size)
+            visit(source, "Компонент", 0)
+            if (!structured || leaves.size < 2) return emptyMap()
+            leaves.mapIndexedNotNull { index, (label, drawable) ->
+                val bitmap = createBitmap(size, size)
+                val oldBounds = Rect(drawable.bounds)
+                try {
+                    if (drawable.bounds.isEmpty) drawable.setBounds(0, 0, size, size)
+                    drawable.draw(Canvas(bitmap))
+                } catch (_: Throwable) {
+                    bitmap.recycle()
+                    return@mapIndexedNotNull null
+                } finally {
+                    drawable.bounds = oldBounds
+                }
+                CompositionLayer.packDrawable(index, label) to bitmap
+            }.toMap()
+        } finally {
+            restoreSystemDrawableBounds(source, savedBounds)
+        }
+    }
+
     fun renderComposition(
         source: Drawable,
         decoration: IconPackDecoration?,
@@ -1204,6 +1265,15 @@ class IconRenderer(context: Context) {
                 source.bounds = oldBounds
             }
         } else null
+        val mappedAdaptiveMaskPath = if (mappedPackIcon) {
+            val oldBounds = Rect(source.bounds)
+            try {
+                source.setBounds(0, 0, size, size)
+                findAdaptiveIconDrawable(source)?.let { Path(it.iconMask) }
+            } finally {
+                source.bounds = oldBounds
+            }
+        } else null
         val generatedPlatePath = if (generatedUsesPackMask) {
             Path().apply {
                 addRect(RectF(0f, 0f, size.toFloat(), size.toFloat()), Path.Direction.CW)
@@ -1225,11 +1295,12 @@ class IconRenderer(context: Context) {
             }
             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             if (mode != null) paint.xfermode = PorterDuffXfermode(mode)
-            val applyPlatformMask = platformMaskPath != null &&
-                (layer == CompositionLayer.BACKGROUND || layer == CompositionLayer.FOREGROUND)
+            val maskPath = if (mappedPackIcon) mappedAdaptiveMaskPath else platformMaskPath
+            val applyPlatformMask = maskPath != null &&
+                (mappedPackIcon || layer == CompositionLayer.BACKGROUND || layer == CompositionLayer.FOREGROUND)
             if (applyPlatformMask) {
                 canvas.save()
-                canvas.clipPath(platformMaskPath!!)
+                canvas.clipPath(maskPath!!)
             }
             canvas.drawBitmap(bitmap, null, destination(value, base), paint)
             if (applyPlatformMask) canvas.restore()
@@ -1258,7 +1329,8 @@ class IconRenderer(context: Context) {
             renderSystemSourceLayers(source, shape, customShape)
         } else null
         val legacyBackground = systemSourceLayers?.background
-        val mappedIconBitmap = if (mappedPackIcon) {
+        val packDrawableLayers = if (mappedPackIcon) extractPackDrawableLayerPreviews(source) else emptyMap()
+        val mappedIconBitmap = if (mappedPackIcon && packDrawableLayers.isEmpty()) {
             renderMappedPackBitmap(source, shape, customShape, glass)
         } else null
         val plateColor = sourceBitmap?.let(::legacyPlateColor) ?: Color.TRANSPARENT
@@ -1284,7 +1356,21 @@ class IconRenderer(context: Context) {
                 }
             } else null
 
-        config.order.forEach { layer ->
+        val orderedLayers = buildList {
+            config.order.forEach { layer ->
+                add(layer)
+                if (layer == CompositionLayer.MAPPED_ICON) {
+                    packDrawableLayers.keys
+                        .filterNot { it in config.order }
+                        .sortedBy { it.drawableIndex }
+                        .forEach(::add)
+                }
+            }
+            packDrawableLayers.keys.filterNot { it in this }
+                .sortedBy { it.drawableIndex }
+                .forEach(::add)
+        }
+        orderedLayers.forEach { layer ->
             when (layer) {
                 CompositionLayer.BACKGROUND -> {
                     val bitmap = adaptiveLayers?.background?.copy(Bitmap.Config.ARGB_8888, false)
@@ -1413,6 +1499,10 @@ class IconRenderer(context: Context) {
                     }
                     composite(bitmap, layer, 1f)
                 }
+                else -> {
+                    val bitmap = packDrawableLayers[layer] ?: return@forEach
+                    composite(bitmap.copy(Bitmap.Config.ARGB_8888, false), layer, 1f)
+                }
             }
         }
 
@@ -1423,6 +1513,7 @@ class IconRenderer(context: Context) {
         legacyBackground?.recycle()
         adaptiveLayers?.background?.recycle()
         adaptiveLayers?.foreground?.recycle()
+        packDrawableLayers.values.forEach { if (!it.isRecycled) it.recycle() }
         val shadowMask = when {
             generatedUsesPackMask || generatedSystemBack -> null
             mappedPackIcon && glass == IconGlass.OFF -> null

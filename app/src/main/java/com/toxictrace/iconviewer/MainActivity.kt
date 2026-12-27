@@ -210,6 +210,8 @@ private fun IconViewer() {
                     val renderDecoration = if (mappedIcon) null else decoration
                     val engine = IconRenderer(context).apply { reshapeLegacy = reshape; this.glass = glass; this.shadow = shadow }
                     val layerPreviews = linkedMapOf<CompositionLayer, Bitmap>()
+                    val mappedPackLayers = if (mappedIcon) engine.extractPackDrawableLayerPreviews(source) else emptyMap()
+                    mappedPackLayers.forEach { (layer, bitmap) -> layerPreviews[layer] = bitmap }
                     // Extract Android Background and Foreground only for unthemed system icons.
                     val directAdaptive = source as? AdaptiveIconDrawable
                     val adaptiveBackgroundOnly = directAdaptive != null &&
@@ -222,7 +224,7 @@ private fun IconViewer() {
                         layerPreviews[CompositionLayer.BACKGROUND] = it
                     }
                     adaptiveLayers?.foreground?.let { layerPreviews[CompositionLayer.FOREGROUND] = it }
-                    if (adaptiveLayers == null) {
+                    if (adaptiveLayers == null && mappedPackLayers.isEmpty()) {
                         val singleLayer = engine.renderSourceLayerPreview(
                             source,
                             renderDecoration,

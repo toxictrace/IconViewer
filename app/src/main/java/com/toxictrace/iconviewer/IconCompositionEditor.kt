@@ -88,7 +88,7 @@ fun IconCompositionEditor(
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Предпросмотр", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Text("${config.order.count { it in availableLayers }} слоёв", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${availableLayers.size} слоёв", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Box(Modifier.size(104.dp), contentAlignment = Alignment.Center) {
                         if (preview != null) {
@@ -127,7 +127,18 @@ fun IconCompositionEditor(
                 }
             }
 
-            val visibleOrder = config.order.filter { it in availableLayers }
+            val completeOrder = buildList {
+                config.order.forEach { layer ->
+                    add(layer)
+                    if (layer == CompositionLayer.MAPPED_ICON) {
+                        availableLayers.filter { it.isPackDrawable && it !in config.order }
+                            .sortedBy { it.drawableIndex }
+                            .forEach(::add)
+                    }
+                }
+                availableLayers.filterNot { it in this }.forEach(::add)
+            }
+            val visibleOrder = completeOrder.filter { it in availableLayers }
             val dragStepPx = with(density) { 112.dp.toPx() }
             val draggedIndex = draggingLayer?.let { visibleOrder.indexOf(it) } ?: -1
             val dropTargetIndex = if (draggedIndex >= 0) {
@@ -154,7 +165,7 @@ fun IconCompositionEditor(
                             if (draggingLayer == layer) dragOffset += delta
                         },
                         onDragEnd = {
-                            val currentVisible = config.order.filter { it in availableLayers }
+                            val currentVisible = completeOrder.filter { it in availableLayers }
                             val currentIndex = currentVisible.indexOf(layer)
                             val targetIndex = (currentIndex + (dragOffset / dragStepPx).roundToInt())
                                 .coerceIn(0, currentVisible.lastIndex)
@@ -163,7 +174,7 @@ fun IconCompositionEditor(
                                     add(targetIndex, removeAt(currentIndex))
                                 }
                                 val iterator = reorderedVisible.iterator()
-                                val reordered = config.order.map { item ->
+                                val reordered = completeOrder.map { item ->
                                     if (item in availableLayers) iterator.next() else item
                                 }
                                 onChange(config.copy(order = reordered))
@@ -235,7 +246,7 @@ private fun LayerEditorCard(
     onDrag: (Float) -> Unit,
     onDragEnd: () -> Unit
 ) {
-    val title = when (layer) {
+    val title = layer.displayName ?: when (layer) {
         CompositionLayer.ICON_BACK -> "IconBack"
         CompositionLayer.BACKGROUND -> "Background"
         CompositionLayer.SOURCE_ICON -> "Иконка приложения"
@@ -244,6 +255,7 @@ private fun LayerEditorCard(
         CompositionLayer.ICON_MASK -> "IconMask"
         CompositionLayer.SHAPE_CROP -> "Обрезка по форме"
         CompositionLayer.ICON_UPON -> "IconUpon"
+        else -> layer.name
     }
     val subtitle = when (layer) {
         CompositionLayer.ICON_BACK -> "Фоновый ресурс иконпака"
@@ -254,6 +266,7 @@ private fun LayerEditorCard(
         CompositionLayer.ICON_MASK -> "Маска иконпака"
         CompositionLayer.SHAPE_CROP -> "Выбранная форма"
         CompositionLayer.ICON_UPON -> "Верхний слой иконпака"
+        else -> "Отдельный компонент исходного Drawable Icon Pack"
     }
     val latestDragStart by rememberUpdatedState(onDragStart)
     val latestDrag by rememberUpdatedState(onDrag)
