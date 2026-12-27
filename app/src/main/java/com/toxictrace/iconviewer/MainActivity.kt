@@ -224,6 +224,23 @@ private fun IconViewer() {
                         layerPreviews[CompositionLayer.BACKGROUND] = it
                     }
                     adaptiveLayers?.foreground?.let { layerPreviews[CompositionLayer.FOREGROUND] = it }
+                    val adaptiveMask = findAdaptiveIconDrawable(source)
+                    if (adaptiveMask != null && (repository == null || mappedIcon)) {
+                        val oldBounds = Rect(source.bounds)
+                        try {
+                            source.setBounds(0, 0, engine.iconSizePx, engine.iconSizePx)
+                            val maskBitmap = Bitmap.createBitmap(
+                                engine.iconSizePx, engine.iconSizePx, Bitmap.Config.ARGB_8888
+                            )
+                            Canvas(maskBitmap).drawPath(
+                                Path(adaptiveMask.iconMask),
+                                Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+                            )
+                            layerPreviews[CompositionLayer.PLATFORM_MASK] = maskBitmap
+                        } finally {
+                            source.bounds = oldBounds
+                        }
+                    }
                     if (adaptiveLayers == null && mappedPackLayers.isEmpty()) {
                         val singleLayer = engine.renderSourceLayerPreview(
                             source,

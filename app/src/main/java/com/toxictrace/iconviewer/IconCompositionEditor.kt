@@ -100,23 +100,6 @@ fun IconCompositionEditor(
                 }
             }
 
-            if (availableLayers.contains(CompositionLayer.BACKGROUND) ||
-                availableLayers.contains(CompositionLayer.FOREGROUND)) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Android Platform Mask", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text("Системная маска AdaptiveIconDrawable", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(
-                        checked = config.platformMaskEnabled,
-                        onCheckedChange = { onChange(config.copy(platformMaskEnabled = it)) }
-                    )
-                }
-            }
-
             Row(
                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -159,23 +142,29 @@ fun IconCompositionEditor(
                         isDragging = draggingLayer == layer,
                         isDropTarget = draggingLayer != null && layer != draggingLayer && index == dropTargetIndex,
                         dragOffset = dragOffset,
+                        toggleOnly = layer == CompositionLayer.PLATFORM_MASK,
                         onValueChange = { onChange(config.update(layer, it)) },
-                        onDragStart = { draggingLayer = layer; dragOffset = 0f },
+                        onDragStart = { if (layer != CompositionLayer.PLATFORM_MASK) { draggingLayer = layer; dragOffset = 0f } },
                         onDrag = { delta ->
-                            if (draggingLayer == layer) dragOffset += delta
+                            if (draggingLayer == layer && layer != CompositionLayer.PLATFORM_MASK) dragOffset += delta
                         },
                         onDragEnd = {
                             val currentVisible = completeOrder.filter { it in availableLayers }
-                            val currentIndex = currentVisible.indexOf(layer)
+                            val reorderableVisible = currentVisible.filterNot { it == CompositionLayer.PLATFORM_MASK }
+                            val currentIndex = reorderableVisible.indexOf(layer)
                             val targetIndex = (currentIndex + (dragOffset / dragStepPx).roundToInt())
-                                .coerceIn(0, currentVisible.lastIndex)
-                            if (currentIndex >= 0 && targetIndex != currentIndex) {
-                                val reorderedVisible = currentVisible.toMutableList().apply {
+                                .coerceIn(0, reorderableVisible.lastIndex)
+                            if (layer != CompositionLayer.PLATFORM_MASK && currentIndex >= 0 && targetIndex != currentIndex) {
+                                val reorderedVisible = reorderableVisible.toMutableList().apply {
                                     add(targetIndex, removeAt(currentIndex))
                                 }
                                 val iterator = reorderedVisible.iterator()
                                 val reordered = completeOrder.map { item ->
-                                    if (item in availableLayers) iterator.next() else item
+                                    when {
+                                        item == CompositionLayer.PLATFORM_MASK -> item
+                                        item in availableLayers -> iterator.next()
+                                        else -> item
+                                    }
                                 }
                                 onChange(config.copy(order = reordered))
                             }
@@ -241,6 +230,7 @@ private fun LayerEditorCard(
     isDragging: Boolean,
     isDropTarget: Boolean,
     dragOffset: Float,
+    toggleOnly: Boolean,
     onValueChange: (LayerAdjustment) -> Unit,
     onDragStart: () -> Unit,
     onDrag: (Float) -> Unit,
@@ -254,6 +244,7 @@ private fun LayerEditorCard(
         CompositionLayer.MAPPED_ICON -> "Готовая иконка Icon Pack"
         CompositionLayer.ICON_MASK -> "IconMask"
         CompositionLayer.SHAPE_CROP -> "Обрезка по форме"
+        CompositionLayer.PLATFORM_MASK -> "Системная маска Android"
         CompositionLayer.ICON_UPON -> "IconUpon"
         else -> layer.name
     }
@@ -265,6 +256,7 @@ private fun LayerEditorCard(
         CompositionLayer.MAPPED_ICON -> "Готовый ресурс тематической иконки"
         CompositionLayer.ICON_MASK -> "Маска иконпака"
         CompositionLayer.SHAPE_CROP -> "Выбранная форма"
+        CompositionLayer.PLATFORM_MASK -> "Маска AdaptiveIconDrawable"
         CompositionLayer.ICON_UPON -> "Верхний слой иконпака"
         else -> "Отдельный компонент исходного Drawable Icon Pack"
     }
@@ -294,7 +286,7 @@ private fun LayerEditorCard(
     ) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
+                if (!toggleOnly) Box(
                     modifier = Modifier.size(44.dp).pointerInput(layer) {
                         detectDragGesturesAfterLongPress(
                             onDragStart = { latestDragStart() },
@@ -325,7 +317,7 @@ private fun LayerEditorCard(
                     Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                if (!toggleOnly) Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
                     Text(
                         "${index + 1}",
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
@@ -335,7 +327,7 @@ private fun LayerEditorCard(
                 }
                 Switch(checked = value.enabled, onCheckedChange = { onValueChange(value.copy(enabled = it)) })
             }
-            if (value.enabled) {
+            if (value.enabled && !toggleOnly) {
                 AdjustmentControl("Масштаб", value.scale, 0.1f, 2f, "%", { onValueChange(value.copy(scale = it)) })
                 AdjustmentControl("Смещение X", value.offsetX, -0.5f, 0.5f, "%", { onValueChange(value.copy(offsetX = it)) }, 100)
                 AdjustmentControl("Смещение Y", value.offsetY, -0.5f, 0.5f, "%", { onValueChange(value.copy(offsetY = it)) }, 100)

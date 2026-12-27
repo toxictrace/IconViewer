@@ -1256,7 +1256,8 @@ class IconRenderer(context: Context) {
         // Supernova's System shape is unclipped for system and mapped icons.
         // Generated pack icons use the platform silhouette in their own algorithm.
         val shapePath = userShapePath ?: if (generatedPack) systemShapePath else null
-        val platformMaskPath = if (config.platformMaskEnabled && !generatedPack) {
+        val platformMaskEnabled = config.adjustment(CompositionLayer.PLATFORM_MASK).enabled
+        val platformMaskPath = if (platformMaskEnabled && !generatedPack) {
             val oldBounds = Rect(source.bounds)
             try {
                 source.setBounds(0, 0, size, size)
@@ -1265,7 +1266,7 @@ class IconRenderer(context: Context) {
                 source.bounds = oldBounds
             }
         } else null
-        val mappedAdaptiveMaskPath = if (mappedPackIcon) {
+        val mappedAdaptiveMaskPath = if (mappedPackIcon && platformMaskEnabled) {
             val oldBounds = Rect(source.bounds)
             try {
                 source.setBounds(0, 0, size, size)
@@ -1473,6 +1474,9 @@ class IconRenderer(context: Context) {
                     mappedIconBitmap?.let {
                         composite(it.copy(Bitmap.Config.ARGB_8888, false), layer, 1f)
                     }
+                }
+                CompositionLayer.PLATFORM_MASK -> {
+                    // This entry controls clipping; it is not composited as a bitmap.
                 }
                 CompositionLayer.ICON_MASK -> {
                     val drawable = decoration?.mask

@@ -25,10 +25,11 @@ class CompositionLayer private constructor(
         val ICON_MASK = CompositionLayer("ICON_MASK")
         val ICON_UPON = CompositionLayer("ICON_UPON")
         val SHAPE_CROP = CompositionLayer("SHAPE_CROP")
+        val PLATFORM_MASK = CompositionLayer("PLATFORM_MASK")
 
         val entries = listOf(
             ICON_BACK, BACKGROUND, SOURCE_ICON, FOREGROUND,
-            MAPPED_ICON, ICON_MASK, ICON_UPON, SHAPE_CROP
+            MAPPED_ICON, ICON_MASK, ICON_UPON, SHAPE_CROP, PLATFORM_MASK
         )
 
         fun packDrawable(index: Int, label: String): CompositionLayer =
@@ -51,8 +52,7 @@ data class LayerAdjustment(val enabled: Boolean = true, val scale: Float = 1f, v
 
 data class IconCompositionConfig(
     val order: List<CompositionLayer> = DEFAULT_ORDER,
-    val adjustments: Map<CompositionLayer, LayerAdjustment> = defaultAdjustments(),
-    val platformMaskEnabled: Boolean = false
+    val adjustments: Map<CompositionLayer, LayerAdjustment> = defaultAdjustments()
 ) {
     fun adjustment(layer: CompositionLayer): LayerAdjustment = adjustments[layer] ?: LayerAdjustment()
     fun update(layer: CompositionLayer, value: LayerAdjustment) = copy(adjustments = adjustments + (layer to value))
@@ -68,9 +68,8 @@ data class IconCompositionConfig(
 
     fun encode(): String {
         val root = JSONObject()
-            .put("schemaVersion", 3)
+            .put("schemaVersion", 4)
             .put("order", JSONArray(order.map { it.name }))
-            .put("platformMaskEnabled", platformMaskEnabled)
         val values = JSONObject()
         val labels = JSONObject()
         (CompositionLayer.entries + order + adjustments.keys).distinct().forEach { layer ->
@@ -98,7 +97,9 @@ data class IconCompositionConfig(
         )
 
         fun defaults() = IconCompositionConfig()
-        private fun defaultAdjustments() = CompositionLayer.entries.associateWith { LayerAdjustment() }
+        private fun defaultAdjustments() = CompositionLayer.entries.associateWith { layer ->
+            LayerAdjustment(enabled = layer != CompositionLayer.PLATFORM_MASK)
+        }
 
         fun decode(raw: String?): IconCompositionConfig {
             if (raw.isNullOrBlank()) return defaults()
@@ -163,12 +164,20 @@ data class IconCompositionConfig(
                 val migratedAdjustments = if (
                     order == legacyDefaultOrder && adjustments == previousDefaultAdjustments
                 ) defaults.adjustments else adjustments
-                val platformMaskEnabled = if (root.optInt("schemaVersion", 1) < 2) {
-                    false
+                val migratedMaskAdjustment = if (root.optInt("schemaVersion", 1) < 4) {
+                    LayerAdjustment(
+                        enabled = root.optBoolean("platformMaskEnabled", false),
+                        scale = migratedAdjustments[CompositionLayer.PLATFORM_MASK]?.scale ?: 1f,
+                        offsetX = migratedAdjustments[CompositionLayer.PLATFORM_MASK]?.offsetX ?: 0f,
+                        offsetY = migratedAdjustments[CompositionLayer.PLATFORM_MASK]?.offsetY ?: 0f
+                    )
                 } else {
-                    root.optBoolean("platformMaskEnabled", defaults.platformMaskEnabled)
+                    migratedAdjustments[CompositionLayer.PLATFORM_MASK] ?: defaults.adjustment(CompositionLayer.PLATFORM_MASK)
                 }
-                IconCompositionConfig(migratedOrder, migratedAdjustments, platformMaskEnabled)
+                IconCompositionConfig(
+                    migratedOrder,
+                    migratedAdjustments + (CompositionLayer.PLATFORM_MASK to migratedMaskAdjustment)
+                )
             }.getOrDefault(defaults())
         }
     }
