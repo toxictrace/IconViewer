@@ -623,11 +623,12 @@ private fun IconViewer() {
                         .also { if (it) compositionRevision++ }
                 },
                 onApplyToAll = {
-                    compositionPrefs.edit()
+                    val editor = compositionPrefs.edit()
                         .putString("all", compositionConfig.encode())
-                        .remove("app:$compositionKey")
-                        .commit()
-                        .also { if (it) compositionRevision++ }
+                    compositionPrefs.all.keys
+                        .filter { it.startsWith("app:") }
+                        .forEach(editor::remove)
+                    editor.commit().also { if (it) compositionRevision++ }
                 },
                 onReset = { compositionConfig = IconCompositionConfig.defaults() },
                 onClose = { showCompositionEditor = false }
