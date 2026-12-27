@@ -222,15 +222,15 @@ private fun IconViewer() {
                     }
                     renderDecoration?.mask?.let { layerPreviews[CompositionLayer.ICON_MASK] = drawableBitmap(it) }
                     renderDecoration?.upon?.let { layerPreviews[CompositionLayer.ICON_UPON] = drawableBitmap(it) }
-                    val output = renderAppIcon(
-                        engine,
-                        source,
-                        repository,
-                        app.packageName,
-                        app.className,
-                        shape,
-                        custom,
-                        glass
+                    val output = engine.renderComposition(
+                        source = source,
+                        decoration = renderDecoration,
+                        shape = shape,
+                        customShape = custom,
+                        config = compositionConfig,
+                        isThemedIcon = mappedIcon,
+                        packSelected = repository != null,
+                        mappedIcon = mappedIcon
                     )
                     (IconRenderer.bitmapOf(output) ?: drawableBitmap(output)) to layerPreviews
                 }
