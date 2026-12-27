@@ -17,6 +17,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.DrawableWrapper
+import android.graphics.drawable.LayerDrawable
 import android.os.Build
 import android.view.Gravity
 import org.xmlpull.v1.XmlPullParser
@@ -409,6 +410,8 @@ internal fun findAdaptiveIconDrawable(source: Drawable): AdaptiveIconDrawable? =
     when (source) {
         is AdaptiveIconDrawable -> source
         is DrawableWrapper -> source.drawable?.let(::findAdaptiveIconDrawable)
+        is LayerDrawable -> (0 until source.numberOfLayers)
+            .firstNotNullOfOrNull { findAdaptiveIconDrawable(source.getDrawable(it)) }
         else -> null
     }
 

@@ -1087,6 +1087,15 @@ class IconRenderer(context: Context) {
         // Supernova's System shape is unclipped for system and mapped icons.
         // Generated pack icons use the platform silhouette in their own algorithm.
         val shapePath = userShapePath ?: if (generatedPack) systemShapePath else null
+        val platformMaskPath = if (config.platformMaskEnabled && !generatedPack) {
+            val oldBounds = Rect(source.bounds)
+            try {
+                source.setBounds(0, 0, size, size)
+                findAdaptiveIconDrawable(source)?.let { Path(it.iconMask) }
+            } finally {
+                source.bounds = oldBounds
+            }
+        } else null
         val generatedPlatePath = if (generatedUsesPackMask) {
             Path().apply {
                 addRect(RectF(0f, 0f, size.toFloat(), size.toFloat()), Path.Direction.CW)
@@ -1108,7 +1117,14 @@ class IconRenderer(context: Context) {
             }
             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             if (mode != null) paint.xfermode = PorterDuffXfermode(mode)
+            val applyPlatformMask = platformMaskPath != null &&
+                (layer == CompositionLayer.BACKGROUND || layer == CompositionLayer.FOREGROUND)
+            if (applyPlatformMask) {
+                canvas.save()
+                canvas.clipPath(platformMaskPath!!)
+            }
             canvas.drawBitmap(bitmap, null, destination(value, base), paint)
+            if (applyPlatformMask) canvas.restore()
             bitmap.recycle()
         }
 
@@ -1128,7 +1144,7 @@ class IconRenderer(context: Context) {
         val legacyBackground = if (adaptiveLayers == null) {
             renderLegacyBackground(source, decoration, shape, customShape)
         } else null
-        val standaloneBitmap = if (mappedPackIcon && adaptiveLayers == null) {
+        val mappedIconBitmap = if (mappedPackIcon && adaptiveLayers == null) {
             renderSourceLayerPreview(
                 source,
                 decoration,
@@ -1143,9 +1159,18 @@ class IconRenderer(context: Context) {
         val generatedForegroundBounds = if (generatedUsesPackMask) systemShapePath else generatedPlatePath
         val circleFraction = minOf(PACK_CIRCLE_CONTENT, packScale.coerceIn(0.05f, 1f),
             largestInscribedCircleFraction(generatedForegroundBounds, size))
+        val sourceIconBitmap = if (sourceKind == IconSourceKind.SYSTEM_SINGLE_LAYER) {
+            renderSourceLayerPreview(
+                source,
+                decoration,
+                shape,
+                customShape,
+                packSelected = false,
+                mappedIcon = false
+            )
+        } else null
         val foregroundBitmap = adaptiveLayers?.foreground?.copy(Bitmap.Config.ARGB_8888, false)
-            ?: standaloneBitmap?.copy(Bitmap.Config.ARGB_8888, false)
-            ?: if (adaptiveLayers == null) sourceBitmap?.let { sourceArt ->
+            ?: if (generatedPack && adaptiveLayers == null) sourceBitmap?.let { sourceArt ->
                 createBitmap(size, size).also { bitmap ->
                     val circle = Path().apply {
                         addCircle(size / 2f, size / 2f, size * circleFraction / 2f, Path.Direction.CW)
@@ -1251,24 +1276,19 @@ class IconRenderer(context: Context) {
                     }
                     composite(bitmap, layer, 1f)
                 }
+                CompositionLayer.SOURCE_ICON -> {
+                    sourceIconBitmap?.let {
+                        composite(it.copy(Bitmap.Config.ARGB_8888, false), layer, 1f)
+                    }
+                }
                 CompositionLayer.FOREGROUND -> {
-                    if (foregroundBitmap != null) {
-                        composite(foregroundBitmap.copy(Bitmap.Config.ARGB_8888, false), layer, 1f)
-                    } else if (adaptiveLayers == null && !mappedPackIcon) {
-                        val bitmap = createBitmap(size, size)
-                        val old = Rect(source.bounds)
-                        try {
-                            val sourceCanvas = Canvas(bitmap)
-                            val scale = decoration?.scale?.takeIf { it > 0f } ?: 1f
-                            if (userShapePath != null) {
-                                drawShapedBase(sourceCanvas, source, scale, hasBack = false)
-                            } else {
-                                drawBase(sourceCanvas, source, scale, hasBack = false)
-                            }
-                        } finally {
-                            source.bounds = old
-                        }
-                        composite(bitmap, layer, 1f)
+                    foregroundBitmap?.let {
+                        composite(it.copy(Bitmap.Config.ARGB_8888, false), layer, 1f)
+                    }
+                }
+                CompositionLayer.MAPPED_ICON -> {
+                    mappedIconBitmap?.let {
+                        composite(it.copy(Bitmap.Config.ARGB_8888, false), layer, 1f)
                     }
                 }
                 CompositionLayer.ICON_MASK -> {
@@ -1300,7 +1320,8 @@ class IconRenderer(context: Context) {
         }
 
         sourceBitmap?.recycle()
-        standaloneBitmap?.recycle()
+        mappedIconBitmap?.recycle()
+        sourceIconBitmap?.recycle()
         foregroundBitmap?.recycle()
         legacyBackground?.recycle()
         adaptiveLayers?.background?.recycle()

@@ -3,13 +3,14 @@ package com.toxictrace.iconviewer.render
 import org.json.JSONArray
 import org.json.JSONObject
 
-enum class CompositionLayer { ICON_BACK, BACKGROUND, FOREGROUND, ICON_MASK, ICON_UPON, SHAPE_CROP }
+enum class CompositionLayer { ICON_BACK, BACKGROUND, SOURCE_ICON, FOREGROUND, MAPPED_ICON, ICON_MASK, ICON_UPON, SHAPE_CROP }
 
 data class LayerAdjustment(val enabled: Boolean = true, val scale: Float = 1f, val offsetX: Float = 0f, val offsetY: Float = 0f)
 
 data class IconCompositionConfig(
     val order: List<CompositionLayer> = DEFAULT_ORDER,
-    val adjustments: Map<CompositionLayer, LayerAdjustment> = defaultAdjustments()
+    val adjustments: Map<CompositionLayer, LayerAdjustment> = defaultAdjustments(),
+    val platformMaskEnabled: Boolean = true
 ) {
     fun adjustment(layer: CompositionLayer): LayerAdjustment = adjustments[layer] ?: LayerAdjustment()
     fun update(layer: CompositionLayer, value: LayerAdjustment) = copy(adjustments = adjustments + (layer to value))
@@ -23,7 +24,7 @@ data class IconCompositionConfig(
         return copy(order = next)
     }
     fun encode(): String {
-        val root = JSONObject().put("order", JSONArray(order.map { it.name }))
+        val root = JSONObject().put("order", JSONArray(order.map { it.name })).put("platformMaskEnabled", platformMaskEnabled)
         val values = JSONObject()
         CompositionLayer.entries.forEach { layer ->
             val item = adjustment(layer)
@@ -35,7 +36,9 @@ data class IconCompositionConfig(
         private val DEFAULT_ORDER = listOf(
             CompositionLayer.ICON_BACK,
             CompositionLayer.BACKGROUND,
+            CompositionLayer.SOURCE_ICON,
             CompositionLayer.FOREGROUND,
+            CompositionLayer.MAPPED_ICON,
             CompositionLayer.ICON_MASK,
             CompositionLayer.ICON_UPON,
             CompositionLayer.SHAPE_CROP
@@ -76,13 +79,15 @@ data class IconCompositionConfig(
                     CompositionLayer.ICON_UPON,
                     CompositionLayer.SHAPE_CROP
                 )
-                val migratedOrder = if (order == previousDefaultOrder) DEFAULT_ORDER else order
+                val legacyDefaultOrder = previousDefaultOrder +
+                    listOf(CompositionLayer.SOURCE_ICON, CompositionLayer.MAPPED_ICON)
+                val migratedOrder = if (order == legacyDefaultOrder) DEFAULT_ORDER else order
                 val previousDefaultAdjustments = defaults.adjustments +
                     (CompositionLayer.BACKGROUND to LayerAdjustment(enabled = false))
                 val migratedAdjustments = if (
-                    order == previousDefaultOrder && adjustments == previousDefaultAdjustments
+                    order == legacyDefaultOrder && adjustments == previousDefaultAdjustments
                 ) defaults.adjustments else adjustments
-                IconCompositionConfig(migratedOrder, migratedAdjustments)
+                IconCompositionConfig(migratedOrder, migratedAdjustments, root.optBoolean("platformMaskEnabled", true))
             }.getOrDefault(defaults())
         }
     }

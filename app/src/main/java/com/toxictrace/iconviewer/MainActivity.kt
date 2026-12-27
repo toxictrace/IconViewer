@@ -215,7 +215,21 @@ private fun IconViewer() {
                     }
                     adaptiveLayers?.foreground?.let { layerPreviews[CompositionLayer.FOREGROUND] = it }
                     if (adaptiveLayers == null) {
-                        layerPreviews[CompositionLayer.FOREGROUND] = drawableBitmap(source)
+                        val singleLayer = engine.renderSourceLayerPreview(
+                            source,
+                            renderDecoration,
+                            shape,
+                            custom,
+                            packSelected = repository != null,
+                            mappedIcon = mappedIcon,
+                            iconBackEnabled = compositionConfig.adjustment(CompositionLayer.ICON_BACK).enabled
+                        )
+                        val layer = when {
+                            mappedIcon -> CompositionLayer.MAPPED_ICON
+                            repository != null -> CompositionLayer.FOREGROUND
+                            else -> CompositionLayer.SOURCE_ICON
+                        }
+                        layerPreviews[layer] = singleLayer
                     }
                     renderDecoration?.backs?.firstOrNull()?.drawable?.let {
                         layerPreviews[CompositionLayer.ICON_BACK] = drawableBitmap(it)
@@ -585,6 +599,8 @@ private fun IconViewer() {
                 config = compositionConfig,
                 preview = editorPreview,
                 layerPreviews = editorLayerPreviews,
+                availableLayers = editorLayerPreviews.keys +
+                    if (shape != IconShape.SYSTEM) setOf(CompositionLayer.SHAPE_CROP) else emptySet(),
                 onChange = { compositionConfig = it },
                 onSaveForApp = {
                     compositionPrefs.edit()

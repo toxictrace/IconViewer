@@ -38,6 +38,7 @@ fun IconCompositionEditor(
     config: IconCompositionConfig,
     preview: Bitmap?,
     layerPreviews: Map<CompositionLayer, Bitmap> = emptyMap(),
+    availableLayers: Set<CompositionLayer> = CompositionLayer.entries.toSet(),
     onChange: (IconCompositionConfig) -> Unit,
     onSaveForApp: () -> Boolean,
     onApplyToAll: () -> Boolean,
@@ -87,7 +88,7 @@ fun IconCompositionEditor(
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Предпросмотр", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Text("${config.order.size} слоёв", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${config.order.count { it in availableLayers }} слоёв", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Box(Modifier.size(104.dp), contentAlignment = Alignment.Center) {
                         if (preview != null) {
@@ -96,6 +97,23 @@ fun IconCompositionEditor(
                             CircularProgressIndicator()
                         }
                     }
+                }
+            }
+
+            if (availableLayers.contains(CompositionLayer.BACKGROUND) ||
+                availableLayers.contains(CompositionLayer.FOREGROUND)) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Android Platform Mask", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text("Системная маска AdaptiveIconDrawable", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(
+                        checked = config.platformMaskEnabled,
+                        onCheckedChange = { onChange(config.copy(platformMaskEnabled = it)) }
+                    )
                 }
             }
 
@@ -109,10 +127,11 @@ fun IconCompositionEditor(
                 }
             }
 
+            val visibleOrder = config.order.filter { it in availableLayers }
             val dragStepPx = with(density) { 112.dp.toPx() }
-            val draggedIndex = draggingLayer?.let { config.order.indexOf(it) } ?: -1
+            val draggedIndex = draggingLayer?.let { visibleOrder.indexOf(it) } ?: -1
             val dropTargetIndex = if (draggedIndex >= 0) {
-                (draggedIndex + (dragOffset / dragStepPx).roundToInt()).coerceIn(0, config.order.lastIndex)
+                (draggedIndex + (dragOffset / dragStepPx).roundToInt()).coerceIn(0, visibleOrder.lastIndex)
             } else -1
 
             LazyColumn(
@@ -120,7 +139,7 @@ fun IconCompositionEditor(
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                itemsIndexed(config.order, key = { _, layer -> layer }) { index, layer ->
+                itemsIndexed(visibleOrder, key = { _, layer -> layer }) { index, layer ->
                     LayerEditorCard(
                         layer = layer,
                         index = index,
@@ -135,11 +154,19 @@ fun IconCompositionEditor(
                             if (draggingLayer == layer) dragOffset += delta
                         },
                         onDragEnd = {
-                            val currentIndex = config.order.indexOf(layer)
+                            val currentVisible = config.order.filter { it in availableLayers }
+                            val currentIndex = currentVisible.indexOf(layer)
                             val targetIndex = (currentIndex + (dragOffset / dragStepPx).roundToInt())
-                                .coerceIn(0, config.order.lastIndex)
+                                .coerceIn(0, currentVisible.lastIndex)
                             if (currentIndex >= 0 && targetIndex != currentIndex) {
-                                onChange(config.moveTo(layer, targetIndex))
+                                val reorderedVisible = currentVisible.toMutableList().apply {
+                                    add(targetIndex, removeAt(currentIndex))
+                                }
+                                val iterator = reorderedVisible.iterator()
+                                val reordered = config.order.map { item ->
+                                    if (item in availableLayers) iterator.next() else item
+                                }
+                                onChange(config.copy(order = reordered))
                             }
                             draggingLayer = null
                             dragOffset = 0f
@@ -211,15 +238,19 @@ private fun LayerEditorCard(
     val title = when (layer) {
         CompositionLayer.ICON_BACK -> "IconBack"
         CompositionLayer.BACKGROUND -> "Background"
+        CompositionLayer.SOURCE_ICON -> "Иконка приложения"
         CompositionLayer.FOREGROUND -> "Foreground"
+        CompositionLayer.MAPPED_ICON -> "Готовая иконка Icon Pack"
         CompositionLayer.ICON_MASK -> "IconMask"
         CompositionLayer.SHAPE_CROP -> "Обрезка по форме"
         CompositionLayer.ICON_UPON -> "IconUpon"
     }
     val subtitle = when (layer) {
         CompositionLayer.ICON_BACK -> "Фоновый ресурс иконпака"
-        CompositionLayer.BACKGROUND -> "Фоновый слой приложения"
-        CompositionLayer.FOREGROUND -> "Передний слой приложения"
+        CompositionLayer.BACKGROUND -> "Фоновый слой Adaptive Icon"
+        CompositionLayer.SOURCE_ICON -> "Однослойная системная иконка"
+        CompositionLayer.FOREGROUND -> "Передний слой Adaptive Icon или artwork generated icon"
+        CompositionLayer.MAPPED_ICON -> "Готовый ресурс тематической иконки"
         CompositionLayer.ICON_MASK -> "Маска иконпака"
         CompositionLayer.SHAPE_CROP -> "Выбранная форма"
         CompositionLayer.ICON_UPON -> "Верхний слой иконпака"
