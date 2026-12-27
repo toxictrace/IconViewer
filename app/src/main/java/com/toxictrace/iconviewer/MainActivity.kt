@@ -55,6 +55,40 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
+
+private fun renderAppIcon(
+    renderer: IconRenderer,
+    source: Drawable,
+    repository: IconPackRepository?,
+    packageName: String,
+    className: String,
+    shape: IconShape,
+    custom: CustomShapeSpec,
+    glass: IconGlass
+): Drawable {
+    if (repository == null) return renderer.renderOwnIcon(source, shape, custom, glass)
+    val themed = repository.themedIcon(packageName, className)
+    return if (themed != null) {
+        renderer.render(
+            themed,
+            decoration = null,
+            shape = shape,
+            customShape = custom,
+            glass = glass,
+            fillPackArtworkToShape = true,
+            preservePackIcon = true
+        )
+    } else {
+        renderer.renderPackIcon(
+            source,
+            repository.decoration("$packageName/$className"),
+            shape,
+            custom,
+            glass
+        )
+    }
+}
+
 data class AppRow(
     val label: String,
     val packageName: String,
@@ -181,62 +215,22 @@ private fun IconViewer() {
                     }
                     adaptiveLayers?.foreground?.let { layerPreviews[CompositionLayer.FOREGROUND] = it }
                     if (adaptiveLayers == null) {
-                        val backgroundOnlyConfig = IconCompositionConfig(
-                            order = listOf(CompositionLayer.BACKGROUND),
-                            adjustments = CompositionLayer.entries.associateWith { layer ->
-                                compositionConfig.adjustment(layer).copy(
-                                    enabled = layer == CompositionLayer.BACKGROUND
-                                )
-                            }
-                        )
-                        val backgroundEngine = IconRenderer(context).apply {
-                            reshapeLegacy = reshape
-                            this.glass = glass
-                            shadow = false
-                        }
-                        val backgroundOutput = backgroundEngine.renderComposition(
-                            source,
-                            renderDecoration,
-                            shape,
-                            custom,
-                            backgroundOnlyConfig,
-                            packSelected = repository != null,
-                            mappedIcon = mappedIcon
-                        )
-                        val backgroundBitmap = IconRenderer.bitmapOf(backgroundOutput)
-                            ?: drawableBitmap(backgroundOutput)
-                        if (Color.alpha(backgroundBitmap.getPixel(
-                                backgroundBitmap.width / 2,
-                                backgroundBitmap.height / 2
-                            )) > 0
-                        ) {
-                            layerPreviews[CompositionLayer.BACKGROUND] = backgroundBitmap
-                        } else {
-                            backgroundBitmap.recycle()
-                        }
-                        layerPreviews[CompositionLayer.FOREGROUND] = engine.renderSourceLayerPreview(
-                            source,
-                            renderDecoration,
-                            shape,
-                            custom,
-                            packSelected = repository != null,
-                            mappedIcon = mappedIcon,
-                            iconBackEnabled = compositionConfig.adjustment(CompositionLayer.ICON_BACK).enabled
-                        )
+                        layerPreviews[CompositionLayer.FOREGROUND] = drawableBitmap(source)
                     }
                     renderDecoration?.backs?.firstOrNull()?.drawable?.let {
                         layerPreviews[CompositionLayer.ICON_BACK] = drawableBitmap(it)
                     }
                     renderDecoration?.mask?.let { layerPreviews[CompositionLayer.ICON_MASK] = drawableBitmap(it) }
                     renderDecoration?.upon?.let { layerPreviews[CompositionLayer.ICON_UPON] = drawableBitmap(it) }
-                    val output = engine.renderComposition(
+                    val output = renderAppIcon(
+                        engine,
                         source,
-                        renderDecoration,
+                        repository,
+                        app.packageName,
+                        app.className,
                         shape,
                         custom,
-                        compositionConfig,
-                        packSelected = repository != null,
-                        mappedIcon = mappedIcon
+                        glass
                     )
                     (IconRenderer.bitmapOf(output) ?: drawableBitmap(output)) to layerPreviews
                 }
@@ -256,21 +250,16 @@ private fun IconViewer() {
                     val repository = selectedPack?.let { com.toxictrace.iconviewer.render.IconPackRepository(context).also { pack -> pack.load(it.packageName) } }
                     val renderer = IconRenderer(context).apply { reshapeLegacy = reshape; this.glass = glass; this.shadow = shadow }
                     apps.map { app ->
-                        val mappedSource = repository?.themedIcon(app.packageName, app.className)
-                        val source = mappedSource ?: app.sourceDrawable()
-                        val decoration = repository?.decoration(app.packageName + "/" + app.className)
-                        val mappedIcon = mappedSource != null
-                        val savedComposition = compositionPrefs.getString("app:${app.packageName}/${app.className}", null)
-                            ?.let { IconCompositionConfig.decode(it) }
-                            ?: compositionPrefs.getString("all", null)?.let { IconCompositionConfig.decode(it) }
-                        val output = renderer.renderComposition(
+                        val source = app.sourceDrawable()
+                        val output = renderAppIcon(
+                            renderer,
                             source,
-                            decoration,
+                            repository,
+                            app.packageName,
+                            app.className,
                             shape,
                             custom,
-                            savedComposition ?: IconCompositionConfig.defaults(),
-                            packSelected = repository != null,
-                            mappedIcon = mappedIcon
+                            glass
                         )
                         val bitmap = IconRenderer.bitmapOf(output) ?: drawableBitmap(output)
                         Preview(app.label, app.packageName, bitmap)
@@ -290,7 +279,7 @@ private fun IconViewer() {
             inspection = null
             inspectionError = null
             val result = withContext(Dispatchers.Default) {
-                runCatching { inspect(context, app, shape, reshape, glass, shadow, custom, selectedPack?.packageName, compositionConfig) }
+                runCatching { inspect(context, app, shape, reshape, glass, shadow, custom, selectedPack?.packageName) }
             }
             result.onSuccess { inspection = it }
                 .onFailure { error ->
@@ -679,8 +668,7 @@ private fun loadApps(context: Context): List<AppRow> {
 private fun inspect(
     context: Context, app: AppRow, selectedShape: IconShape,
     selectedLegacy: ReshapeLegacy, selectedGlass: IconGlass,
-    shadow: Boolean, custom: CustomShapeSpec, packPackage: String?,
-    compositionConfig: IconCompositionConfig
+    shadow: Boolean, custom: CustomShapeSpec, packPackage: String?
 ): Inspection {
     val pm = context.packageManager
     val packRepository = packPackage?.let { packageName ->
@@ -694,19 +682,7 @@ private fun inspect(
             this.glass = glass
             this.shadow = shadow
         }
-        val mappedSource = packRepository?.themedIcon(app.packageName, app.className)
-        val source = mappedSource ?: app.sourceDrawable()
-        val decoration = packRepository?.decoration(packComponent)
-        val mappedIcon = mappedSource != null
-        val output = engine.renderComposition(
-            source,
-            decoration,
-            shape,
-            custom,
-            compositionConfig,
-            packSelected = packRepository != null,
-            mappedIcon = mappedIcon
-        )
+        val output = engine.renderOwnIcon(pm.getApplicationIcon(app.info), shape, custom, glass)
         return IconRenderer.bitmapOf(output) ?: drawableBitmap(output)
     }
     val shapes = iconShapes.map { Preview(it.name, "Форма маски", render(it, selectedLegacy, selectedGlass)) }
@@ -736,21 +712,30 @@ private fun inspect(
         iconShapes.mapNotNull { form ->
             val packDecoration = packRepository.decoration(packComponent)
             val mappedSource = packRepository.themedIcon(app.packageName, app.className)
-            val mappedIcon = mappedSource != null
             val engine = IconRenderer(context).apply {
                 reshapeLegacy = selectedLegacy
                 this.glass = selectedGlass
                 this.shadow = shadow
             }
-            val output = engine.renderComposition(
-                mappedSource ?: app.sourceDrawable(),
-                packDecoration,
-                form,
-                custom,
-                compositionConfig,
-                packSelected = true,
-                mappedIcon = mappedIcon
-            )
+            val output = if (mappedSource != null) {
+                engine.render(
+                    mappedSource,
+                    decoration = null,
+                    shape = form,
+                    customShape = custom,
+                    glass = selectedGlass,
+                    fillPackArtworkToShape = true,
+                    preservePackIcon = true
+                )
+            } else {
+                engine.renderPackIcon(
+                    pm.getApplicationIcon(app.info),
+                    packDecoration,
+                    form,
+                    custom,
+                    selectedGlass
+                )
+            }
             output.let {
                 Preview(form.name, "Композиция из системных слоёв и ресурсов иконпака",
                     IconRenderer.bitmapOf(it) ?: drawableBitmap(it))
