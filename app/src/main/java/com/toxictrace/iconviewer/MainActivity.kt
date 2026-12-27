@@ -256,25 +256,23 @@ private fun IconViewer() {
                     val repository = selectedPack?.let { com.toxictrace.iconviewer.render.IconPackRepository(context).also { pack -> pack.load(it.packageName) } }
                     val renderer = IconRenderer(context).apply { reshapeLegacy = reshape; this.glass = glass; this.shadow = shadow }
                     apps.map { app ->
-                        val bitmap = runCatching {
-                            val mappedSource = repository?.themedIcon(app.packageName, app.className)
-                            val source = mappedSource ?: app.sourceDrawable()
-                            val decoration = repository?.decoration(app.packageName + "/" + app.className)
-                            val mappedIcon = mappedSource != null
-                            val savedComposition = compositionPrefs.getString("app:${app.packageName}/${app.className}", null)
-                                ?.let { IconCompositionConfig.decode(it) }
-                                ?: compositionPrefs.getString("all", null)?.let { IconCompositionConfig.decode(it) }
-                            val output = renderer.renderComposition(
-                                source,
-                                decoration,
-                                shape,
-                                custom,
-                                savedComposition ?: IconCompositionConfig.defaults(),
-                                packSelected = repository != null,
-                                mappedIcon = mappedIcon
-                            )
-                            IconRenderer.bitmapOf(output) ?: drawableBitmap(output)
-                        }.getOrElse { drawableBitmap(app.sourceDrawable()) }
+                        val mappedSource = repository?.themedIcon(app.packageName, app.className)
+                        val source = mappedSource ?: app.sourceDrawable()
+                        val decoration = repository?.decoration(app.packageName + "/" + app.className)
+                        val mappedIcon = mappedSource != null
+                        val savedComposition = compositionPrefs.getString("app:${app.packageName}/${app.className}", null)
+                            ?.let { IconCompositionConfig.decode(it) }
+                            ?: compositionPrefs.getString("all", null)?.let { IconCompositionConfig.decode(it) }
+                        val output = renderer.renderComposition(
+                            source,
+                            decoration,
+                            shape,
+                            custom,
+                            savedComposition ?: IconCompositionConfig.defaults(),
+                            packSelected = repository != null,
+                            mappedIcon = mappedIcon
+                        )
+                        val bitmap = IconRenderer.bitmapOf(output) ?: drawableBitmap(output)
                         Preview(app.label, app.packageName, bitmap)
                     }
                 }
