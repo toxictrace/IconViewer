@@ -71,7 +71,7 @@ class IconRenderer(context: Context) {
     // Off, a legacy icon or a pack's art drawn as it is shrinks to keep
     // within the Material icon guidelines (IconNormalizer); one already
     // inside them keeps its size. Reshape legacy's own resizing replaces it.
-    var normalizeSize: Boolean = false
+    var normalizeSize: Boolean = true
 
     // The scale a legacy icon or a pack's art drawn as it is gets from
     // Normalize icon size: at most its usual footprint, smaller for one that
@@ -680,7 +680,13 @@ class IconRenderer(context: Context) {
 
     // Fit the complete legacy bitmap to a common visible-content size.
     // The transform preserves the original image and its transparent margins.
-    private fun drawSystemLegacy(canvas: Canvas, source: Bitmap, size: Int, mask: Path?) {
+    private fun drawSystemLegacy(
+        canvas: Canvas,
+        source: Bitmap,
+        size: Int,
+        mask: Path?,
+        drawPlate: Boolean = true
+    ) {
         val pixels = IntArray(size * size)
         source.getPixels(pixels, 0, size, 0, 0, size, size)
         val transform = IconNormalizer.systemLegacyContentTransform(
@@ -691,7 +697,7 @@ class IconRenderer(context: Context) {
         )
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         val drawComposition = {
-            if (reshapeLegacy == ReshapeLegacy.ON) {
+            if (drawPlate && reshapeLegacy == ReshapeLegacy.ON) {
                 val plate = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = IconNormalizer.systemLegacyPlateColor(pixels)
                 }
@@ -957,35 +963,116 @@ class IconRenderer(context: Context) {
         GENERATED_PACK
     }
 
-    private fun renderLegacyBackground(
+    private data class SystemSourceLayers(val artwork: Bitmap, val background: Bitmap?)
+
+    // Split the exact Supernova System renderer into editable source and plate layers.
+    private fun renderSystemSourceLayers(
         source: Drawable,
-        decoration: IconPackDecoration?,
+        shape: IconShape,
+        customShape: CustomShapeSpec?
+    ): SystemSourceLayers {
+        val size = iconSizePx
+        val artwork = createBitmap(size, size)
+
+        if (glass != IconGlass.OFF) {
+            val previousShadow = shadow
+            shadow = false
+            try {
+                val rendered = renderOwnIcon(source, shape, customShape, glass)
+                val oldBounds = Rect(rendered.bounds)
+                try {
+                    rendered.setBounds(0, 0, size, size)
+                    rendered.draw(Canvas(artwork))
+                } finally {
+                    rendered.bounds = oldBounds
+                }
+            } finally {
+                shadow = previousShadow
+            }
+            return SystemSourceLayers(artwork, null)
+        }
+
+        val originalBounds = IdentityHashMap<Drawable, Rect>()
+        captureSystemDrawableBounds(source, originalBounds)
+        var background: Bitmap? = null
+        try {
+            source.setBounds(0, 0, size, size)
+            val adaptive = (source as? AdaptiveIconDrawable)?.takeIf {
+                it.foreground == null && it.background != null &&
+                    reshapeLegacy != ReshapeLegacy.OFF
+            }
+            val shouldReshape = reshapeLegacy != ReshapeLegacy.OFF &&
+                (findAdaptiveIconDrawable(source) == null || adaptive != null)
+
+            if (shouldReshape) {
+                val legacySource = if (adaptive != null) {
+                    adaptiveBackgroundBitmap(adaptive)
+                } else {
+                    createBitmap(size, size).also { bitmap ->
+                        drawSystemDrawable(Canvas(bitmap), source, size, null, originalBounds)
+                    }
+                }
+                if (legacySource != null) {
+                    val pixels = IntArray(size * size)
+                    legacySource.getPixels(pixels, 0, size, 0, 0, size, size)
+                    if (reshapeLegacy == ReshapeLegacy.ON) {
+                        background = createBitmap(size, size).also { plate ->
+                            Canvas(plate).drawColor(IconNormalizer.systemLegacyPlateColor(pixels))
+                        }
+                    }
+                    drawSystemLegacy(Canvas(artwork), legacySource, size, null, drawPlate = false)
+                    legacySource.recycle()
+                } else {
+                    drawSystemDrawable(Canvas(artwork), source, size, null, originalBounds)
+                }
+            } else {
+                drawSystemDrawable(Canvas(artwork), source, size, null, originalBounds)
+            }
+        } finally {
+            restoreSystemDrawableBounds(source, originalBounds)
+        }
+        return SystemSourceLayers(artwork, background)
+    }
+
+    fun renderLegacyBackgroundPreview(
+        source: Drawable,
         shape: IconShape,
         customShape: CustomShapeSpec?
     ): Bitmap? {
-        if (reshapeLegacy != ReshapeLegacy.ON) return null
-        if (!decoration?.backs.isNullOrEmpty()) return null
-        if (findAdaptiveIconDrawable(source) != null) return null
-        if (shape.pathFor(iconSizePx.toFloat(), customShape) != null) return null
+        val layers = renderSystemSourceLayers(source, shape, customShape)
+        layers.artwork.recycle()
+        return layers.background
+    }
 
-        val size = iconSizePx
-        val sourceBitmap = createBitmap(size, size)
-        val oldBounds = Rect(source.bounds)
-        val color: Int
+    private fun renderMappedPackBitmap(
+        source: Drawable,
+        shape: IconShape,
+        customShape: CustomShapeSpec?,
+        glass: IconGlass
+    ): Bitmap {
+        val previousShadow = shadow
+        shadow = false
         try {
-            source.setBounds(0, 0, size, size)
-            drawDrawableWithoutAdaptiveMask(Canvas(sourceBitmap), source)
-            color = legacyPlateColor(sourceBitmap)
-        } finally {
-            source.bounds = oldBounds
-            sourceBitmap.recycle()
-        }
-
-        return createBitmap(size, size).also { bitmap ->
-            Canvas(bitmap).drawPath(
-                platePath(size, PLATE_RADIUS_FRACTION),
-                Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+            val rendered = render(
+                source,
+                decoration = null,
+                shape = shape,
+                customShape = customShape,
+                glass = glass,
+                fillPackArtworkToShape = shape != IconShape.SYSTEM,
+                preservePackIcon = shape == IconShape.SYSTEM
             )
+            val bitmap = createBitmap(iconSizePx, iconSizePx)
+            val oldBounds = Rect(rendered.bounds)
+            try {
+                rendered.setBounds(0, 0, iconSizePx, iconSizePx)
+                rendered.draw(Canvas(bitmap))
+            } finally {
+                rendered.bounds = oldBounds
+            }
+            return bitmap
+        } finally {
+            shadow = previousShadow
         }
     }
 
@@ -999,10 +1086,16 @@ class IconRenderer(context: Context) {
         packSelected: Boolean = decoration != null,
         mappedIcon: Boolean = false
     ): Drawable {
+        val adaptive = findAdaptiveIconDrawable(source)
+        val directAdaptive = source as? AdaptiveIconDrawable
+        val adaptiveBackgroundOnly = directAdaptive != null &&
+            directAdaptive.foreground == null && directAdaptive.background != null &&
+            reshapeLegacy != ReshapeLegacy.OFF && glass == IconGlass.OFF
         val sourceKind = when {
             mappedIcon -> IconSourceKind.MAPPED_PACK
             packSelected -> IconSourceKind.GENERATED_PACK
-            findAdaptiveIconDrawable(source) != null -> IconSourceKind.SYSTEM_ADAPTIVE
+            adaptive != null && !adaptiveBackgroundOnly && glass == IconGlass.OFF ->
+                IconSourceKind.SYSTEM_ADAPTIVE
             else -> IconSourceKind.SYSTEM_SINGLE_LAYER
         }
 
@@ -1013,14 +1106,18 @@ class IconRenderer(context: Context) {
                     render(
                         source, decoration, shape, customShape,
                         glass = this.glass,
-                        fillPackArtworkToShape = true,
-                        preservePackIcon = true
+                        fillPackArtworkToShape = shape != IconShape.SYSTEM,
+                        preservePackIcon = shape == IconShape.SYSTEM
                     )
                 IconSourceKind.GENERATED_PACK ->
                     renderPackIcon(source, decoration, shape, customShape, glass = this.glass)
                 IconSourceKind.SYSTEM_ADAPTIVE,
                 IconSourceKind.SYSTEM_SINGLE_LAYER ->
-                    render(source, shape = shape, customShape = customShape, glass = this.glass)
+                    if (glass == IconGlass.OFF) {
+                        renderSystemVariant(source, shape, customShape)
+                    } else {
+                        renderOwnIcon(source, shape, customShape, glass)
+                    }
             }
         }
 
@@ -1037,6 +1134,12 @@ class IconRenderer(context: Context) {
         iconBackEnabled: Boolean = true
     ): Bitmap {
         val size = iconSizePx
+        if (mappedIcon) return renderMappedPackBitmap(source, shape, customShape, glass)
+        if (!packSelected) {
+            val layers = renderSystemSourceLayers(source, shape, customShape)
+            layers.background?.recycle()
+            return layers.artwork
+        }
         val bitmap = createBitmap(size, size)
         val oldBounds = Rect(source.bounds)
         try {
@@ -1145,36 +1248,24 @@ class IconRenderer(context: Context) {
         val packScale = decoration?.scale?.takeIf { it > 0f } ?: 1f
         // Drawable structure is independent of icon origin.
         // Every actual AdaptiveIconDrawable exposes its own Background and Foreground.
-        val adaptiveLayers = if (generatedPack) null
-            else extractAdaptiveIconLayerBitmaps(source, resources, size)
-        val legacyBackground = if (adaptiveLayers == null) {
-            renderLegacyBackground(source, decoration, shape, customShape)
+        val adaptiveLayers = if (sourceKind == IconSourceKind.SYSTEM_ADAPTIVE) {
+            extractAdaptiveIconLayerBitmaps(source, resources, size)
         } else null
-        val mappedIconBitmap = if (mappedPackIcon && adaptiveLayers == null) {
-            renderSourceLayerPreview(
-                source,
-                decoration,
-                shape,
-                customShape,
-                packSelected = true,
-                mappedIcon = true,
-                iconBackEnabled = config.adjustment(CompositionLayer.ICON_BACK).enabled
-            )
+        val systemSourceLayers = if (
+            sourceKind == IconSourceKind.SYSTEM_SINGLE_LAYER ||
+            (sourceKind == IconSourceKind.SYSTEM_ADAPTIVE && adaptiveLayers == null)
+        ) {
+            renderSystemSourceLayers(source, shape, customShape)
+        } else null
+        val legacyBackground = systemSourceLayers?.background
+        val mappedIconBitmap = if (mappedPackIcon) {
+            renderMappedPackBitmap(source, shape, customShape, glass)
         } else null
         val plateColor = sourceBitmap?.let(::legacyPlateColor) ?: Color.TRANSPARENT
         val generatedForegroundBounds = if (generatedUsesPackMask) systemShapePath else generatedPlatePath
         val circleFraction = minOf(PACK_CIRCLE_CONTENT, packScale.coerceIn(0.05f, 1f),
             largestInscribedCircleFraction(generatedForegroundBounds, size))
-        val sourceIconBitmap = if (sourceKind == IconSourceKind.SYSTEM_SINGLE_LAYER) {
-            renderSourceLayerPreview(
-                source,
-                decoration,
-                shape,
-                customShape,
-                packSelected = false,
-                mappedIcon = false
-            )
-        } else null
+        val sourceIconBitmap = systemSourceLayers?.artwork
         val foregroundBitmap = adaptiveLayers?.foreground?.copy(Bitmap.Config.ARGB_8888, false)
             ?: if (generatedPack && adaptiveLayers == null) sourceBitmap?.let { sourceArt ->
                 createBitmap(size, size).also { bitmap ->
@@ -1332,7 +1423,13 @@ class IconRenderer(context: Context) {
         legacyBackground?.recycle()
         adaptiveLayers?.background?.recycle()
         adaptiveLayers?.foreground?.recycle()
-        val shadowMask = if (generatedUsesPackMask || generatedSystemBack) null else shapePath
+        val shadowMask = when {
+            generatedUsesPackMask || generatedSystemBack -> null
+            mappedPackIcon && glass == IconGlass.OFF -> null
+            glass != IconGlass.OFF && (mappedPackIcon || systemSourceLayers != null) ->
+                glassShape(source, userShapePath)
+            else -> shapePath
+        }
         return if (shadow) withShadow(output, shadowMask) else output.toDrawable(resources)
     }
     private fun drawSource(

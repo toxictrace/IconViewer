@@ -150,9 +150,9 @@ private fun IconViewer() {
     var selected by remember { mutableStateOf<AppRow?>(null) }
     var search by remember { mutableStateOf("") }
     var shape by remember { mutableStateOf(IconShape.SYSTEM) }
-    var reshape by remember { mutableStateOf(ReshapeLegacy.AUTO) }
+    var reshape by remember { mutableStateOf(ReshapeLegacy.ON) }
     var glass by remember { mutableStateOf(IconGlass.OFF) }
-    var shadow by remember { mutableStateOf(false) }
+    var shadow by remember { mutableStateOf(true) }
     var radii by remember { mutableStateOf(List(4) { 25 }) }
     var cuts by remember { mutableStateOf(List(4) { CornerCut.ROUND.name }) }
     var inspection by remember { mutableStateOf<Inspection?>(null) }
@@ -210,9 +210,12 @@ private fun IconViewer() {
                     val renderDecoration = if (mappedIcon) null else decoration
                     val engine = IconRenderer(context).apply { reshapeLegacy = reshape; this.glass = glass; this.shadow = shadow }
                     val layerPreviews = linkedMapOf<CompositionLayer, Bitmap>()
-                    // Any source may be an AdaptiveIconDrawable, including a mapped Icon Pack resource.
-                    // Extract only its real Android Background and Foreground layers.
-                    val adaptiveLayers = if (repository == null || mappedIcon) {
+                    // Extract Android Background and Foreground only for unthemed system icons.
+                    val directAdaptive = source as? AdaptiveIconDrawable
+                    val adaptiveBackgroundOnly = directAdaptive != null &&
+                        directAdaptive.foreground == null && directAdaptive.background != null &&
+                        reshape != ReshapeLegacy.OFF && glass == IconGlass.OFF
+                    val adaptiveLayers = if (repository == null && glass == IconGlass.OFF && !adaptiveBackgroundOnly) {
                         extractAdaptiveIconLayerBitmaps(source, context.resources, engine.iconSizePx)
                     } else null
                     adaptiveLayers?.background?.let {
@@ -235,6 +238,11 @@ private fun IconViewer() {
                             else -> CompositionLayer.SOURCE_ICON
                         }
                         layerPreviews[layer] = singleLayer
+                        if (repository == null) {
+                            engine.renderLegacyBackgroundPreview(source, shape, custom)?.let {
+                                layerPreviews[CompositionLayer.BACKGROUND] = it
+                            }
+                        }
                     }
                     renderDecoration?.backs?.firstOrNull()?.drawable?.let {
                         layerPreviews[CompositionLayer.ICON_BACK] = drawableBitmap(it)

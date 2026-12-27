@@ -10,7 +10,7 @@ data class LayerAdjustment(val enabled: Boolean = true, val scale: Float = 1f, v
 data class IconCompositionConfig(
     val order: List<CompositionLayer> = DEFAULT_ORDER,
     val adjustments: Map<CompositionLayer, LayerAdjustment> = defaultAdjustments(),
-    val platformMaskEnabled: Boolean = true
+    val platformMaskEnabled: Boolean = false
 ) {
     fun adjustment(layer: CompositionLayer): LayerAdjustment = adjustments[layer] ?: LayerAdjustment()
     fun update(layer: CompositionLayer, value: LayerAdjustment) = copy(adjustments = adjustments + (layer to value))
@@ -24,7 +24,7 @@ data class IconCompositionConfig(
         return copy(order = next)
     }
     fun encode(): String {
-        val root = JSONObject().put("order", JSONArray(order.map { it.name })).put("platformMaskEnabled", platformMaskEnabled)
+        val root = JSONObject().put("schemaVersion", 2).put("order", JSONArray(order.map { it.name })).put("platformMaskEnabled", platformMaskEnabled)
         val values = JSONObject()
         CompositionLayer.entries.forEach { layer ->
             val item = adjustment(layer)
@@ -87,7 +87,12 @@ data class IconCompositionConfig(
                 val migratedAdjustments = if (
                     order == legacyDefaultOrder && adjustments == previousDefaultAdjustments
                 ) defaults.adjustments else adjustments
-                IconCompositionConfig(migratedOrder, migratedAdjustments, root.optBoolean("platformMaskEnabled", true))
+                val platformMaskEnabled = if (root.optInt("schemaVersion", 1) < 2) {
+                    false
+                } else {
+                    root.optBoolean("platformMaskEnabled", defaults.platformMaskEnabled)
+                }
+                IconCompositionConfig(migratedOrder, migratedAdjustments, platformMaskEnabled)
             }.getOrDefault(defaults())
         }
     }
