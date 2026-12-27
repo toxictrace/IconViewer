@@ -1010,7 +1010,12 @@ class IconRenderer(context: Context) {
         if (config == IconCompositionConfig.defaults()) {
             return when (sourceKind) {
                 IconSourceKind.MAPPED_PACK ->
-                    render(source, decoration, shape, customShape, glass = this.glass)
+                    render(
+                        source, decoration, shape, customShape,
+                        glass = this.glass,
+                        fillPackArtworkToShape = true,
+                        preservePackIcon = true
+                    )
                 IconSourceKind.GENERATED_PACK ->
                     renderPackIcon(source, decoration, shape, customShape, glass = this.glass)
                 IconSourceKind.SYSTEM_ADAPTIVE,
@@ -1140,7 +1145,8 @@ class IconRenderer(context: Context) {
         val packScale = decoration?.scale?.takeIf { it > 0f } ?: 1f
         // Drawable structure is independent of icon origin.
         // Every actual AdaptiveIconDrawable exposes its own Background and Foreground.
-        val adaptiveLayers = extractAdaptiveIconLayerBitmaps(source, resources, size)
+        val adaptiveLayers = if (generatedPack) null
+            else extractAdaptiveIconLayerBitmaps(source, resources, size)
         val legacyBackground = if (adaptiveLayers == null) {
             renderLegacyBackground(source, decoration, shape, customShape)
         } else null
