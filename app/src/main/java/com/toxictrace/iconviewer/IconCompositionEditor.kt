@@ -150,7 +150,7 @@ fun IconCompositionEditor(
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                itemsIndexed(visibleOrder, key = { _, layer -> layer }) { index, layer ->
+                itemsIndexed(visibleOrder, key = { _, layer -> layer.name }) { index, layer ->
                     LayerEditorCard(
                         layer = layer,
                         index = index,
