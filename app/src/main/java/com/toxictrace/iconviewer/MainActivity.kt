@@ -74,7 +74,7 @@ private fun renderAppIcon(
     return if (themed != null) {
         renderer.renderComposition(
             themed,
-            decoration = null,
+            decoration = repository.decoration("$packageName/$className"),
             shape = shape,
             customShape = custom,
             config = composition,
@@ -205,9 +205,9 @@ private fun IconViewer() {
                     val mappedSource = repository?.themedIcon(app.packageName, app.className)
                     val mappedIcon = mappedSource != null
                     val source = mappedSource ?: app.sourceDrawable()
-                    // A mapped appfilter icon is already the complete pack icon.
-                    // Match renderAppIcon(): do not add generated-pack decorations to it.
-                    val renderDecoration = if (mappedIcon) null else decoration
+                    // The mapped drawable remains the source artwork.
+                    // Pack decorations are independent layers and stay editable. 
+                    val renderDecoration = decoration
                     val engine = IconRenderer(context).apply { reshapeLegacy = reshape; this.glass = glass; this.shadow = shadow }
                     val layerPreviews = linkedMapOf<CompositionLayer, Bitmap>()
                     val mappedPackLayers = if (mappedIcon) engine.extractPackDrawableLayerPreviews(source) else emptyMap()
