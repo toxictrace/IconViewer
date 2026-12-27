@@ -203,9 +203,11 @@ private fun IconViewer() {
                     val repository = selectedPack?.let { pack -> com.toxictrace.iconviewer.render.IconPackRepository(context).also { it.load(pack.packageName) } }
                     val decoration = repository?.decoration(app.packageName + "/" + app.className)
                     val mappedSource = repository?.themedIcon(app.packageName, app.className)
-                    val source = mappedSource ?: app.sourceDrawable()
-                    val renderDecoration = decoration
                     val mappedIcon = mappedSource != null
+                    val source = mappedSource ?: app.sourceDrawable()
+                    // A mapped appfilter icon is already the complete pack icon.
+                    // Match renderAppIcon(): do not add generated-pack decorations to it.
+                    val renderDecoration = if (mappedIcon) null else decoration
                     val engine = IconRenderer(context).apply { reshapeLegacy = reshape; this.glass = glass; this.shadow = shadow }
                     val layerPreviews = linkedMapOf<CompositionLayer, Bitmap>()
                     // Any source may be an AdaptiveIconDrawable, including a mapped Icon Pack resource.
@@ -239,15 +241,17 @@ private fun IconViewer() {
                     }
                     renderDecoration?.mask?.let { layerPreviews[CompositionLayer.ICON_MASK] = drawableBitmap(it) }
                     renderDecoration?.upon?.let { layerPreviews[CompositionLayer.ICON_UPON] = drawableBitmap(it) }
-                    val output = engine.renderComposition(
-                        source = source,
-                        decoration = renderDecoration,
-                        shape = shape,
-                        customShape = custom,
-                        config = compositionConfig,
-                        isThemedIcon = mappedIcon,
-                        packSelected = repository != null,
-                        mappedIcon = mappedIcon
+                    // Use the same entry point as the app list and diagnostics.
+                    val output = renderAppIcon(
+                        engine,
+                        app.sourceDrawable(),
+                        repository,
+                        app.packageName,
+                        app.className,
+                        shape,
+                        custom,
+                        glass,
+                        compositionConfig
                     )
                     (IconRenderer.bitmapOf(output) ?: drawableBitmap(output)) to layerPreviews
                 }
